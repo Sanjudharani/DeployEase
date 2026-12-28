@@ -1,0 +1,85 @@
+{% extends "base.html" %}
+{% block title %}Compare Deployments{% endblock %}
+{% block content %}
+<div class="mb-4">
+  <h1 class="page-title">Compare Deployments</h1>
+  <p class="page-subtitle">Compare branch, commit ID, template, instance type, duration, and environment keys between two deployments.</p>
+</div>
+
+<div class="card-de p-4 mb-4">
+  <div class="row g-3 align-items-end">
+    <div class="col-md-3">
+      <label class="form-label small fw-semibold">Application</label>
+      <select id="cmpApp" class="form-select" onchange="loadAppDeploys()">
+        <option value="">Select application...</option>
+        {% for a in apps %}<option value="{{ a.id }}">{{ a.app_name }}</option>{% endfor %}
+      </select>
+    </div>
+    <div class="col-md-3">
+      <label class="form-label small fw-semibold">Deployment A</label>
+      <select id="cmpA" class="form-select"></select>
+    </div>
+    <div class="col-md-3">
+      <label class="form-label small fw-semibold">Deployment B</label>
+      <select id="cmpB" class="form-select"></select>
+    </div>
+    <div class="col-md-3 d-grid">
+      <button class="btn btn-de-primary" onclick="runCompare()"><i class="bi bi-layout-split me-1"></i> Compare</button>
+    </div>
+  </div>
+</div>
+
+<div class="card-de overflow-hidden d-none" id="cmpResultCard">
+  <div class="px-4 py-3 border-bottom d-flex justify-content-between align-items-center">
+    <h6 class="fw-bold mb-0">Side-by-Side Comparison</h6>
+    <div id="cmpEnvBadges" class="small"></div>
+  </div>
+  <div class="table-responsive">
+    <table class="table table-de mb-0">
+      <thead><tr><th>Attribute</th><th id="hdrA">Deployment A</th><th id="hdrB">Deployment B</th></tr></thead>
+      <tbody id="cmpTableBody"></tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+async function loadAppDeploys() {
+  const appId = document.getElementById('cmpApp').value;
+  const selA = document.getElementById('cmpA');
+  const selB = document.getElementById('cmpB');
+  selA.innerHTML = ''; selB.innerHTML = '';
+  if (!appId) return;
+  const res = await DE.api(`/api/deployments?application_id=${appId}`);
+  const opts = res.deployments.map(d => `<option value="${d.id}">#${d.id} — ${DE.esc(d.deployment_status)} (${DE.esc(d.repository_branch)})</option>`).join('');
+  selA.innerHTML = opts;
+  selB.innerHTML = opts;
+  if (res.deployments.length >= 2) selB.selectedIndex = 1;
+}
+
+async function runCompare() {
+  const a = document.getElementById('cmpA').value;
+  const b = document.getElementById('cmpB').value;
+  if (!a || !b) return DE.toast('Select two deployments to compare.', 'warning');
+  try {
+    const res = await DE.api(`/api/deployments/compare?a=${a}&b=${b}`);
+    document.getElementById('cmpResultCard').classList.remove('d-none');
+    document.getElementById('hdrA').textContent = `Deployment #${a}`;
+    document.getElementById('hdrB').textContent = `Deployment #${b}`;
+    document.getElementById('cmpTableBody').innerHTML = res.differences.map(row => {
+      const changed = String(row.a) !== String(row.b);
+      return `<tr class="${changed ? 'table-warning' : ''}">
+        <td class="fw-semibold">${DE.esc(row.field)}</td>
+        <td class="font-mono small">${DE.esc(row.a ?? '—')}</td>
+        <td class="font-mono small">${DE.esc(row.b ?? '—')}</td>
+      </tr>`;
+    }).join('');
+    const badges = [];
+    if (res.env_keys_added.length) badges.push(`<span class="badge bg-success-subtle text-success">+${res.env_keys_added.join(', ')}</span>`);
+    if (res.env_keys_removed.length) badges.push(`<span class="badge bg-danger-subtle text-danger">-${res.env_keys_removed.join(', ')}</span>`);
+    document.getElementById('cmpEnvBadges').innerHTML = badges.join(' ');
+  } catch (err) { DE.toast(err.message, 'danger'); }
+}
+</script>
+{% endblock %}

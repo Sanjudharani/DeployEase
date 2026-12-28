@@ -1,0 +1,322 @@
+{% extends "base.html" %}
+{% block title %}Applications{% endblock %}
+{% block content %}
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-4">
+  <div>
+    <h1 class="page-title">Applications</h1>
+    <p class="page-subtitle">Register, configure, and connect GitHub repositories for AWS EC2 deployment.</p>
+  </div>
+  <button class="btn btn-de-primary" data-bs-toggle="modal" data-bs-target="#appModal" onclick="openCreateAppModal()">
+    <i class="bi bi-plus-lg me-1"></i> Register Application
+  </button>
+</div>
+
+<!-- Filters -->
+<div class="card-de p-3 mb-4">
+  <div class="row g-2">
+    <div class="col-md-5">
+      <input type="text" id="filterSearch" class="form-control form-control-sm" placeholder="Search by app name, repo URL, or description..." oninput="loadApps()" />
+    </div>
+    <div class="col-md-3">
+      <select id="filterType" class="form-select form-select-sm" onchange="loadApps()">
+        <option value="">All Application Types</option>
+        {% for t in app_types %}<option value="{{ t }}">{{ t }}</option>{% endfor %}
+      </select>
+    </div>
+    <div class="col-md-3">
+      <select id="filterStatus" class="form-select form-select-sm" onchange="loadApps()">
+        <option value="">All Statuses</option>
+        {% for st in ['Registered', 'Not Deployed', 'Deploying', 'Running', 'Failed', 'Stopped'] %}
+        <option value="{{ st }}">{{ st }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div class="col-md-1 d-grid">
+      <button class="btn btn-sm btn-outline-secondary" onclick="resetAppFilters()">Reset</button>
+    </div>
+  </div>
+</div>
+
+<!-- Applications Table -->
+<div class="card-de overflow-hidden">
+  <div class="table-responsive">
+    <table class="table table-de mb-0">
+      <thead>
+        <tr>
+          <th>Application</th>
+          <th>Type / Env</th>
+          <th>GitHub Repo &amp; Branch</th>
+          <th>Port</th>
+          <th>Status / Health</th>
+          <th>EC2 Instance</th>
+          <th class="text-end">Actions</th>
+        </tr>
+      </thead>
+      <tbody id="appsTableBody">
+        <tr><td colspan="7" class="text-center text-muted py-5">Loading applications...</td></tr>
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<!-- Add/Edit Application Modal -->
+<div class="modal fade" id="appModal" tabindex="-1">
+  <div class="modal-dialog modal-lg modal-dialog-centered">
+    <div class="modal-content border-0 shadow-lg rounded-4">
+      <form id="appForm" onsubmit="saveApp(event)">
+        <div class="modal-header border-bottom">
+          <h5 class="modal-title fw-bold" id="appModalTitle">Register Application</h5>
+          <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+        </div>
+        <div class="modal-body">
+          <input type="hidden" id="editAppId" />
+          <div class="row g-3">
+            <div class="col-md-6">
+              <label class="form-label small fw-semibold">Application Name *</label>
+              <input type="text" id="appName" class="form-control" required placeholder="my-flask-api" />
+            </div>
+            <div class="col-md-3">
+              <label class="form-label small fw-semibold">Application Type *</label>
+              <select id="appType" class="form-select" required onchange="onTypeChange()">
+                {% for t in app_types %}<option value="{{ t }}">{{ t }}</option>{% endfor %}
+              </select>
+            </div>
+            <div class="col-md-3">
+              <label class="form-label small fw-semibold">Environment</label>
+              <select id="appEnv" class="form-select">
+                <option value="development">Development</option>
+                <option value="staging">Staging</option>
+                <option value="production">Production</option>
+              </select>
+            </div>
+            <div class="col-12">
+              <label class="form-label small fw-semibold">Description</label>
+              <textarea id="appDesc" class="form-control" rows="2" placeholder="Short summary of this application..."></textarea>
+            </div>
+            <div class="col-md-8">
+              <label class="form-label small fw-semibold">GitHub Repository URL *</label>
+              <div class="input-group">
+                <input type="url" id="appRepo" class="form-control" required placeholder="https://github.com/owner/repository" />
+                <button type="button" class="btn btn-outline-primary" onclick="inspectGitHub()">
+                  <i class="bi bi-github"></i> Verify
+                </button>
+              </div>
+              <div id="ghInspectResult" class="small mt-1"></div>
+            </div>
+            <div class="col-md-4">
+              <label class="form-label small fw-semibold">Default Branch *</label>
+              <input type="text" id="appBranch" class="form-control" value="main" required />
+            </div>
+            <div class="col-md-6">
+              <label class="form-label small fw-semibold">Deployment Template</label>
+              <select id="appTemplate" class="form-select"></select>
+            </div>
+            <div class="col-md-3">
+              <label class="form-label small fw-semibold">App Port</label>
+              <input type="number" id="appPort" class="form-control" min="1" max="65535" value="80" />
+            </div>
+            <div class="col-md-3">
+              <label class="form-label small fw-semibold">Health Path</label>
+              <input type="text" id="appHealthPath" class="form-control" value="/" />
+            </div>
+            <div class="col-12">
+              <label class="form-label small fw-semibold">Private Repo GitHub Token (Optional)</label>
+              <input type="password" id="appGhToken" class="form-control" placeholder="Encrypted at rest; never logged or displayed" autocomplete="new-password" />
+              <div class="form-text">Leave blank for public repos or to keep existing token unchanged.</div>
+            </div>
+          </div>
+        </div>
+        <div class="modal-footer border-top">
+          <button type="button" class="btn btn-light" data-bs-dismiss="modal">Cancel</button>
+          <button type="submit" class="btn btn-de-primary" id="saveAppBtn">Save Application</button>
+        </div>
+      </form>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+const DEFAULT_PORTS = {{ default_ports | tojson }};
+const TEMPLATES = {{ templates | tojson }};
+let appModalInstance;
+
+function populateTemplates(selectedType, selectedId) {
+  const sel = document.getElementById('appTemplate');
+  const matching = TEMPLATES.filter(t => t.status === 'active');
+  sel.innerHTML = matching.map(t => `<option value="${t.id}" ${selectedId == t.id ? 'selected' : ''}>${DE.esc(t.template_name)} (${DE.esc(t.application_type)} v${DE.esc(t.version)})</option>`).join('');
+  if (!selectedId) {
+    const match = matching.find(t => t.application_type === selectedType);
+    if (match) sel.value = match.id;
+  }
+}
+
+function onTypeChange() {
+  const type = document.getElementById('appType').value;
+  document.getElementById('appPort').value = DEFAULT_PORTS[type] || 80;
+  populateTemplates(type, null);
+}
+
+function openCreateAppModal() {
+  document.getElementById('appModalTitle').textContent = 'Register Application';
+  document.getElementById('editAppId').value = '';
+  document.getElementById('appForm').reset();
+  document.getElementById('appBranch').value = 'main';
+  document.getElementById('appHealthPath').value = '/';
+  document.getElementById('ghInspectResult').innerHTML = '';
+  onTypeChange();
+}
+
+function openEditAppByIndex(idx) {
+  const app = cachedApps[idx];
+  if (app) openEditAppModal(app);
+}
+
+function openEditAppModal(app) {
+  document.getElementById('appModalTitle').textContent = 'Edit Application';
+  document.getElementById('editAppId').value = app.id;
+  document.getElementById('appName').value = app.app_name;
+  document.getElementById('appType').value = app.deployment_type;
+  document.getElementById('appEnv').value = app.environment;
+  document.getElementById('appDesc').value = app.description || '';
+  document.getElementById('appRepo').value = app.repository_url;
+  document.getElementById('appBranch').value = app.branch_name;
+  document.getElementById('appPort').value = app.application_port;
+  document.getElementById('appHealthPath').value = app.health_check_path || '/';
+  document.getElementById('appGhToken').value = '';
+  document.getElementById('ghInspectResult').innerHTML = '';
+  populateTemplates(app.deployment_type, app.template_id);
+  appModalInstance.show();
+}
+
+async function inspectGitHub() {
+  const repo = document.getElementById('appRepo').value.trim();
+  const branch = document.getElementById('appBranch').value.trim() || 'main';
+  const token = document.getElementById('appGhToken').value.trim();
+  const out = document.getElementById('ghInspectResult');
+  out.innerHTML = `<span class="text-muted">Checking repository...</span>`;
+  try {
+    const res = await DE.api('/api/github/inspect', {
+      method: 'POST',
+      body: { repository_url: repo, branch_name: branch, github_token: token, application_id: document.getElementById('editAppId').value || null }
+    });
+    const cls = res.status === 'passed' ? 'text-success' : res.status === 'warning' ? 'text-warning' : 'text-danger';
+    out.innerHTML = `<span class="${cls} fw-semibold">${DE.esc(res.message)}</span>`;
+    if (res.branches && res.branches.length && !res.branches.includes(branch)) {
+      out.innerHTML += ` <span class="text-muted">Branches: ${res.branches.slice(0,5).map(DE.esc).join(', ')}</span>`;
+    }
+  } catch (err) {
+    out.innerHTML = `<span class="text-danger">${DE.esc(err.message)}</span>`;
+  }
+}
+
+async function saveApp(e) {
+  e.preventDefault();
+  const id = document.getElementById('editAppId').value;
+  const payload = {
+    app_name: document.getElementById('appName').value.trim(),
+    deployment_type: document.getElementById('appType').value,
+    environment: document.getElementById('appEnv').value,
+    description: document.getElementById('appDesc').value.trim(),
+    repository_url: document.getElementById('appRepo').value.trim(),
+    branch_name: document.getElementById('appBranch').value.trim(),
+    template_id: document.getElementById('appTemplate').value || null,
+    application_port: parseInt(document.getElementById('appPort').value, 10),
+    health_check_path: document.getElementById('appHealthPath').value.trim() || '/',
+    github_token: document.getElementById('appGhToken').value.trim(),
+  };
+  try {
+    if (id) {
+      await DE.api(`/api/applications/${id}`, { method: 'PUT', body: payload });
+      DE.toast('Application updated successfully.', 'success');
+    } else {
+      await DE.api('/api/applications', { method: 'POST', body: payload });
+      DE.toast('Application registered successfully.', 'success');
+    }
+    appModalInstance.hide();
+    loadApps();
+  } catch (err) {
+    DE.toast(err.message, 'danger');
+  }
+}
+
+function deleteAppByIndex(idx) {
+  const app = cachedApps[idx];
+  if (app) deleteApp(app.id, app.app_name);
+}
+
+async function deleteApp(id, name) {
+  if (!confirm(`Delete application record '${name}'?`)) return;
+  try {
+    await DE.api(`/api/applications/${id}`, { method: 'DELETE' });
+    DE.toast(`Deleted '${name}'.`, 'success');
+    loadApps();
+  } catch (err) {
+    DE.toast(err.message, 'danger');
+  }
+}
+
+function resetAppFilters() {
+  document.getElementById('filterSearch').value = '';
+  document.getElementById('filterType').value = '';
+  document.getElementById('filterStatus').value = '';
+  loadApps();
+}
+
+let cachedApps = [];
+async function loadApps() {
+  const qs = new URLSearchParams({
+    search: document.getElementById('filterSearch').value,
+    type: document.getElementById('filterType').value,
+    status: document.getElementById('filterStatus').value,
+  });
+  const body = document.getElementById('appsTableBody');
+  try {
+    const res = await DE.api('/api/applications?' + qs.toString());
+    cachedApps = res.applications;
+    if (!cachedApps.length) {
+      body.innerHTML = `<tr><td colspan="7" class="empty-state"><i class="bi bi-layers"></i>No applications found. Click <strong>Register Application</strong> to add your first app.</td></tr>`;
+      return;
+    }
+    body.innerHTML = cachedApps.map((a, idx) => `
+      <tr>
+        <td>
+          <a href="/applications/${a.id}" class="fw-bold text-decoration-none">${DE.esc(a.app_name)}</a>
+          <div class="text-muted small text-truncate" style="max-width:220px;">${DE.esc(a.description || '—')}</div>
+        </td>
+        <td>
+          <span class="badge bg-light text-dark border">${DE.esc(a.deployment_type)}</span>
+          <div class="small text-muted text-capitalize mt-1">${DE.esc(a.environment)}</div>
+        </td>
+        <td>
+          <a href="${DE.esc(a.repository_url)}" target="_blank" rel="noopener" class="small text-decoration-none d-block text-truncate" style="max-width:240px;">
+            <i class="bi bi-github me-1"></i>${DE.esc(a.repository_url.replace('https://github.com/', ''))}
+          </a>
+          <span class="font-mono small text-muted">${DE.esc(a.branch_name)}</span>
+          ${a.has_github_token ? '<span class="badge bg-info-subtle text-info ms-1">Token Set</span>' : ''}
+        </td>
+        <td><span class="font-mono small">${a.application_port}</span></td>
+        <td>
+          ${DE.statusBadge(a.status)}
+          <div class="mt-1">${DE.statusBadge(a.health_status)}</div>
+        </td>
+        <td class="font-mono small">${DE.esc(a.instance_id || '—')}${a.public_ip ? '<div class="text-muted">' + DE.esc(a.public_ip) + '</div>' : ''}</td>
+        <td class="text-end text-nowrap">
+          <a href="/deployments/new?app_id=${a.id}" class="btn btn-sm btn-primary" title="Deploy"><i class="bi bi-rocket-takeoff"></i></a>
+          <a href="/applications/${a.id}" class="btn btn-sm btn-outline-secondary" title="Details"><i class="bi bi-eye"></i></a>
+          <button class="btn btn-sm btn-outline-secondary" title="Edit" onclick="openEditAppByIndex(${idx})"><i class="bi bi-pencil"></i></button>
+          <button class="btn btn-sm btn-outline-danger" title="Delete" onclick="deleteAppByIndex(${idx})"><i class="bi bi-trash"></i></button>
+        </td>
+      </tr>`).join('');
+  } catch (err) {
+    DE.toast(err.message, 'danger');
+  }
+}
+
+document.addEventListener('DOMContentLoaded', () => {
+  appModalInstance = new bootstrap.Modal(document.getElementById('appModal'));
+  loadApps();
+});
+</script>
+{% endblock %}

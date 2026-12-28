@@ -1,0 +1,42 @@
+{% extends "base.html" %}
+{% block title %}Notifications{% endblock %}
+{% block content %}
+<div class="d-flex justify-content-between align-items-center mb-4">
+  <div>
+    <h1 class="page-title">Notifications</h1>
+    <p class="page-subtitle">Deployment events, health check alerts, rollbacks, and EC2 operations.</p>
+  </div>
+  <button class="btn btn-outline-primary btn-sm" onclick="markAllRead()"><i class="bi bi-check2-all me-1"></i> Mark All Read</button>
+</div>
+<div class="card-de overflow-hidden">
+  <div id="notifsList" class="p-2"><div class="text-center text-muted py-4">Loading...</div></div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+async function loadNotifs() {
+  const res = await DE.api('/api/notifications');
+  const box = document.getElementById('notifsList');
+  if (!res.notifications.length) {
+    box.innerHTML = `<div class="empty-state"><i class="bi bi-bell-slash"></i>No notifications yet.</div>`;
+    return;
+  }
+  box.innerHTML = res.notifications.map(n => `
+    <div class="p-3 border-bottom d-flex justify-content-between align-items-start gap-3 ${n.is_read ? '' : 'bg-primary bg-opacity-10 rounded-2'}">
+      <div>
+        <div class="fw-semibold">${DE.esc(n.title)} ${n.is_read ? '' : '<span class="badge bg-primary ms-1">New</span>'}</div>
+        <div class="small text-muted">${DE.esc(n.message)}</div>
+        <div class="text-muted mt-1" style="font-size:.73rem">${DE.formatDate(n.created_at)}</div>
+      </div>
+      <div class="d-flex gap-2 flex-shrink-0">
+        ${n.deployment_id ? `<a href="/deployments/${n.deployment_id}" class="btn btn-sm btn-outline-primary">Open</a>` : ''}
+        ${!n.is_read ? `<button class="btn btn-sm btn-outline-secondary" onclick="markRead(${n.id})">Mark Read</button>` : ''}
+      </div>
+    </div>`).join('');
+}
+async function markRead(id) { await DE.api(`/api/notifications/${id}/read`, { method: 'POST' }); DE.refreshUnreadBell(); loadNotifs(); }
+async function markAllRead() { await DE.api('/api/notifications/read-all', { method: 'POST' }); DE.refreshUnreadBell(); loadNotifs(); }
+document.addEventListener('DOMContentLoaded', loadNotifs);
+</script>
+{% endblock %}

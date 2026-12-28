@@ -1,0 +1,83 @@
+{% extends "base.html" %}
+{% block title %}Deployment History{% endblock %}
+{% block content %}
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-4">
+  <div>
+    <h1 class="page-title">Deployment History</h1>
+    <p class="page-subtitle">Search, inspect logs, compare versions, or trigger one-click rollback.</p>
+  </div>
+  <div class="d-flex gap-2">
+    <a href="{{ url_for('main.deployments_compare') }}" class="btn btn-outline-primary btn-sm"><i class="bi bi-layout-split me-1"></i> Compare Deployments</a>
+    <a href="{{ url_for('main.new_deployment') }}" class="btn btn-de-primary btn-sm"><i class="bi bi-rocket-takeoff me-1"></i> New Deployment</a>
+  </div>
+</div>
+
+<div class="card-de p-3 mb-4">
+  <div class="row g-2">
+    <div class="col-md-4"><input type="text" id="depSearch" class="form-control form-control-sm" placeholder="Search app, instance ID, commit, branch..." oninput="loadDeployments()" /></div>
+    <div class="col-md-4">
+      <select id="depAppFilter" class="form-select form-select-sm" onchange="loadDeployments()">
+        <option value="">All Applications</option>
+        {% for a in apps %}<option value="{{ a.id }}">{{ a.app_name }}</option>{% endfor %}
+      </select>
+    </div>
+    <div class="col-md-4">
+      <select id="depStatusFilter" class="form-select form-select-sm" onchange="loadDeployments()">
+        <option value="">All Statuses</option>
+        {% for s in ['Pending', 'Validating', 'Provisioning', 'Installing', 'Deploying', 'Health Checking', 'Running', 'Failed', 'Rolling Back', 'Rolled Back', 'Destroyed'] %}
+        <option value="{{ s }}">{{ s }}</option>
+        {% endfor %}
+      </select>
+    </div>
+  </div>
+</div>
+
+<div class="card-de overflow-hidden">
+  <div class="table-responsive">
+    <table class="table table-de mb-0">
+      <thead>
+        <tr>
+          <th>ID</th><th>Application</th><th>Branch / Commit</th><th>Template</th><th>EC2 Instance</th><th>Duration</th><th>Status</th><th>Deployed By</th><th>Date</th><th class="text-end">Actions</th>
+        </tr>
+      </thead>
+      <tbody id="depsTableBody">
+        <tr><td colspan="10" class="text-center text-muted py-5">Loading deployments...</td></tr>
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+async function loadDeployments() {
+  const qs = new URLSearchParams({
+    search: document.getElementById('depSearch').value,
+    application_id: document.getElementById('depAppFilter').value,
+    status: document.getElementById('depStatusFilter').value,
+  });
+  const body = document.getElementById('depsTableBody');
+  const res = await DE.api('/api/deployments?' + qs.toString());
+  if (!res.deployments.length) {
+    body.innerHTML = `<tr><td colspan="10" class="empty-state"><i class="bi bi-clock-history"></i>No deployments match your filters.</td></tr>`;
+    return;
+  }
+  body.innerHTML = res.deployments.map(d => `
+    <tr>
+      <td class="fw-bold">#${d.id}</td>
+      <td><a href="/applications/${d.application_id}" class="fw-semibold text-decoration-none">${DE.esc(d.app_name)}</a>${d.is_mock ? ' <span class="badge bg-warning-subtle text-warning" style="font-size:.65rem">MOCK</span>' : ''}</td>
+      <td class="font-mono small">${DE.esc(d.repository_branch)}<div class="text-muted">${DE.esc(d.commit_id || '—')}</div></td>
+      <td class="small">${DE.esc(d.template_name || '—')}</td>
+      <td class="font-mono small">${DE.esc(d.instance_id || '—')}</td>
+      <td class="small">${d.deployment_duration ? d.deployment_duration + 's' : '—'}</td>
+      <td>${DE.statusBadge(d.deployment_status)}</td>
+      <td class="small">${DE.esc(d.deployed_by_name || '—')}</td>
+      <td class="small text-muted">${DE.formatDate(d.deployed_at)}</td>
+      <td class="text-end text-nowrap">
+        <a href="/deployments/${d.id}" class="btn btn-sm btn-outline-primary">Details &amp; Logs</a>
+      </td>
+    </tr>`).join('');
+}
+document.addEventListener('DOMContentLoaded', loadDeployments);
+</script>
+{% endblock %}

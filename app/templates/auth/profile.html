@@ -1,0 +1,54 @@
+{% extends "base.html" %}
+{% block title %}Profile &amp; Security{% endblock %}
+{% block content %}
+<div class="mb-4">
+  <h1 class="page-title">Profile &amp; Security</h1>
+  <p class="page-subtitle">Manage your account details and password.</p>
+</div>
+<div class="row g-4">
+  <div class="col-lg-6">
+    <div class="card-de p-4">
+      <h5 class="fw-bold mb-3">Account Details</h5>
+      <form method="POST">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
+        <input type="hidden" name="action" value="update_profile" />
+        <div class="mb-3">
+          <label class="form-label small fw-semibold">Full Name</label>
+          <input type="text" name="name" class="form-control" value="{{ current_user.name }}" required />
+        </div>
+        <div class="mb-3">
+          <label class="form-label small fw-semibold">Email</label>
+          <input type="email" class="form-control" value="{{ current_user.email }}" disabled />
+        </div>
+        <div class="mb-3">
+          <label class="form-label small fw-semibold">Role</label>
+          <div><span class="badge bg-primary px-3 py-2">{{ current_user.role_label }}</span></div>
+        </div>
+        <button type="submit" class="btn btn-de-primary">Save Profile</button>
+      </form>
+    </div>
+  </div>
+  <div class="col-lg-6">
+    <div class="card-de p-4">
+      <h5 class="fw-bold mb-3">Change Password</h5>
+      <form method="POST">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
+        <input type="hidden" name="action" value="change_password" />
+        <div class="mb-3">
+          <label class="form-label small fw-semibold">Current Password</label>
+          <input type="password" name="current_password" class="form-control" required />
+        </div>
+        <div class="mb-3">
+          <label class="form-label small fw-semibold">New Password</label>
+          <input type="password" name="new_password" class="form-control" required minlength="8" />
+        </div>
+        <div class="mb-3">
+          <label class="form-label small fw-semibold">Confirm New Password</label>
+          <input type="password" name="confirm_password" class="form-control" required minlength="8" />
+        </div>
+        <button type="submit" class="btn btn-de-primary">Update Password</button>
+      </form>
+    </div>
+  </div>
+</div>
+{% endblock %}

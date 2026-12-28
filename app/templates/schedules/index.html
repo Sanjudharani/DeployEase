@@ -1,0 +1,113 @@
+{% extends "base.html" %}
+{% block title %}Scheduled Server Management{% endblock %}
+{% block content %}
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-4">
+  <div>
+    <h1 class="page-title">Scheduled Server Management</h1>
+    <p class="page-subtitle">Automate EC2 start/stop windows to reduce idle cloud cost. Production shutdowns require Admin authorization.</p>
+  </div>
+</div>
+
+<div class="card-de p-4 mb-4">
+  <h6 class="fw-bold mb-3">Create EC2 Schedule</h6>
+  <form class="row g-3 align-items-end" onsubmit="createSchedule(event)">
+    <div class="col-md-3">
+      <label class="form-label small fw-semibold">Application</label>
+      <select id="schApp" class="form-select form-select-sm" required>
+        {% for a in apps %}<option value="{{ a.id }}">{{ a.app_name }} ({{ a.environment }})</option>{% endfor %}
+      </select>
+    </div>
+    <div class="col-md-2">
+      <label class="form-label small fw-semibold">Action</label>
+      <select id="schType" class="form-select form-select-sm">
+        <option value="start">Start EC2</option>
+        <option value="stop">Stop EC2</option>
+      </select>
+    </div>
+    <div class="col-md-2">
+      <label class="form-label small fw-semibold">Date</label>
+      <input type="date" id="schDate" class="form-control form-control-sm" required />
+    </div>
+    <div class="col-md-2">
+      <label class="form-label small fw-semibold">Time</label>
+      <input type="time" id="schTime" class="form-control form-control-sm" required />
+    </div>
+    <div class="col-md-2">
+      <label class="form-label small fw-semibold">Recurrence</label>
+      <select id="schRecur" class="form-select form-select-sm">
+        <option value="once">Once</option>
+        <option value="daily">Daily</option>
+        <option value="weekdays">Weekdays</option>
+      </select>
+    </div>
+    <div class="col-md-1 d-grid">
+      <button type="submit" class="btn btn-de-primary btn-sm">Add</button>
+    </div>
+  </form>
+</div>
+
+<div class="card-de overflow-hidden">
+  <div class="table-responsive">
+    <table class="table table-de mb-0">
+      <thead><tr><th>Application / Instance</th><th>Action</th><th>Date &amp; Time</th><th>Recurrence</th><th>Status</th><th>Auth</th><th class="text-end">Actions</th></tr></thead>
+      <tbody id="schedulesBody"><tr><td colspan="7" class="text-center text-muted py-4">Loading schedules...</td></tr></tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+const IS_ADMIN = {{ 'true' if current_user.is_admin else 'false' }};
+async function loadSchedules() {
+  const res = await DE.api('/api/schedules');
+  const body = document.getElementById('schedulesBody');
+  if (!res.schedules.length) {
+    body.innerHTML = `<tr><td colspan="7" class="empty-state py-4"><i class="bi bi-calendar-event"></i>No scheduled EC2 tasks yet.</td></tr>`;
+    return;
+  }
+  body.innerHTML = res.schedules.map(s => `
+    <tr>
+      <td><div class="fw-semibold">${DE.esc(s.app_name)}</div><div class="font-mono small text-muted">${DE.esc(s.instance_id)} · ${DE.esc(s.environment)}</div></td>
+      <td><span class="badge ${s.task_type === 'start' ? 'bg-success-subtle text-success' : 'bg-warning-subtle text-warning'} text-uppercase">${DE.esc(s.task_type)}</span></td>
+      <td class="font-mono small">${DE.esc(s.scheduled_date)} ${DE.esc(s.scheduled_time)}</td>
+      <td class="small text-capitalize">${DE.esc(s.recurrence)}</td>
+      <td>${DE.statusBadge(s.is_enabled ? s.status : 'disabled')}<div class="small text-muted">${DE.esc(s.last_message || '')}</div></td>
+      <td>${s.production_authorized ? '<span class="badge bg-success-subtle text-success">Authorized</span>' : '<span class="badge bg-danger-subtle text-danger">Needs Admin</span>'}</td>
+      <td class="text-end text-nowrap">
+        ${(!s.production_authorized && IS_ADMIN) ? `<button class="btn btn-sm btn-outline-success" onclick="authorizeSch(${s.id})">Authorize</button>` : ''}
+        <button class="btn btn-sm btn-outline-secondary" onclick="toggleSch(${s.id})">${s.is_enabled ? 'Disable' : 'Enable'}</button>
+        <button class="btn btn-sm btn-outline-danger" onclick="deleteSch(${s.id})"><i class="bi bi-trash"></i></button>
+      </td>
+    </tr>`).join('');
+}
+
+async function createSchedule(e) {
+  e.preventDefault();
+  try {
+    const res = await DE.api('/api/schedules', {
+      method: 'POST',
+      body: {
+        application_id: parseInt(document.getElementById('schApp').value, 10),
+        task_type: document.getElementById('schType').value,
+        scheduled_date: document.getElementById('schDate').value,
+        scheduled_time: document.getElementById('schTime').value,
+        recurrence: document.getElementById('schRecur').value,
+      }
+    });
+    DE.toast(res.message, 'success');
+    loadSchedules();
+  } catch (err) { DE.toast(err.message, 'danger'); }
+}
+async function toggleSch(id) { await DE.api(`/api/schedules/${id}/toggle`, { method: 'PATCH' }); loadSchedules(); }
+async function authorizeSch(id) { await DE.api(`/api/schedules/${id}/authorize`, { method: 'POST' }); DE.toast('Production shutdown authorized.', 'success'); loadSchedules(); }
+async function deleteSch(id) { if (!confirm('Delete schedule?')) return; await DE.api(`/api/schedules/${id}`, { method: 'DELETE' }); loadSchedules(); }
+
+document.addEventListener('DOMContentLoaded', () => {
+  const today = new Date().toISOString().slice(0, 10);
+  document.getElementById('schDate').value = today;
+  document.getElementById('schTime').value = '19:00';
+  loadSchedules();
+});
+</script>
+{% endblock %}

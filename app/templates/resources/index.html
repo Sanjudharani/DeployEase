@@ -1,0 +1,77 @@
+{% extends "base.html" %}
+{% block title %}AWS Resources{% endblock %}
+{% block content %}
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-4">
+  <div>
+    <h1 class="page-title">AWS Resource Management</h1>
+    <p class="page-subtitle">Tracked EC2 instances, Security Groups, application mappings, tags, and unused resource detection.</p>
+  </div>
+  <span id="unusedBadge" class="badge bg-warning-subtle text-warning px-3 py-2">0 unused</span>
+</div>
+
+<div class="card-de p-3 mb-4">
+  <div class="row g-2">
+    <div class="col-md-4">
+      <select id="resAppFilter" class="form-select form-select-sm" onchange="loadResources()">
+        <option value="">All Applications</option>
+        {% for a in apps %}<option value="{{ a.id }}">{{ a.app_name }}</option>{% endfor %}
+      </select>
+    </div>
+    <div class="col-md-4">
+      <select id="resTypeFilter" class="form-select form-select-sm" onchange="loadResources()">
+        <option value="">All Resource Types</option>
+        <option value="EC2 Instance">EC2 Instance</option>
+        <option value="Security Group">Security Group</option>
+      </select>
+    </div>
+    <div class="col-md-4 d-flex align-items-center">
+      <div class="form-check">
+        <input class="form-check-input" type="checkbox" id="resShowTerminated" onchange="loadResources()" />
+        <label class="form-check-label small" for="resShowTerminated">Include terminated/deleted history</label>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="card-de overflow-hidden">
+  <div class="table-responsive">
+    <table class="table table-de mb-0">
+      <thead><tr><th>Resource ID</th><th>Type</th><th>Application</th><th>Region</th><th>Status</th><th>Owner</th><th>Created</th><th>Tags</th></tr></thead>
+      <tbody id="resourcesBody"><tr><td colspan="8" class="text-center text-muted py-5">Loading AWS resources...</td></tr></tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+async function loadResources() {
+  const qs = new URLSearchParams({
+    application_id: document.getElementById('resAppFilter').value,
+    type: document.getElementById('resTypeFilter').value,
+    include_terminated: document.getElementById('resShowTerminated').checked ? '1' : '0',
+  });
+  const res = await DE.api('/api/resources?' + qs.toString());
+  document.getElementById('unusedBadge').textContent = `${res.unused_count} unused resource(s)`;
+  const body = document.getElementById('resourcesBody');
+  if (!res.resources.length) {
+    body.innerHTML = `<tr><td colspan="8" class="empty-state"><i class="bi bi-clouds"></i>No managed AWS resources found yet.</td></tr>`;
+    return;
+  }
+  body.innerHTML = res.resources.map(r => {
+    const tagStr = Object.entries(r.tags || {}).slice(0, 3).map(([k, v]) => `<span class="badge bg-light text-dark border fw-normal me-1">${DE.esc(k)}=${DE.esc(v)}</span>`).join('');
+    return `<tr>
+      <td class="font-mono small fw-semibold">${DE.esc(r.resource_id)}${r.is_mock ? ' <span class="badge bg-warning-subtle text-warning" style="font-size:.6rem">MOCK</span>' : ''}${r.is_unused ? ' <span class="badge bg-danger-subtle text-danger" style="font-size:.6rem">Unused</span>' : ''}</td>
+      <td class="small">${DE.esc(r.resource_type)}</td>
+      <td class="small fw-semibold">${DE.esc(r.app_name)}</td>
+      <td class="font-mono small">${DE.esc(r.region)}</td>
+      <td>${DE.statusBadge(r.resource_status)}</td>
+      <td class="small">${DE.esc(r.owner_name || '—')}</td>
+      <td class="small text-muted">${DE.formatDate(r.created_at)}</td>
+      <td class="small">${tagStr || '—'}</td>
+    </tr>`;
+  }).join('');
+}
+document.addEventListener('DOMContentLoaded', loadResources);
+</script>
+{% endblock %}

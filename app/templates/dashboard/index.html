@@ -1,0 +1,402 @@
+{% extends "base.html" %}
+{% block title %}Dashboard{% endblock %}
+
+{% block content %}
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-4">
+  <div>
+    <h1 class="page-title">Cloud Deployment Dashboard</h1>
+    <p class="page-subtitle">Real-time operational metrics from your database and AWS integration.</p>
+  </div>
+  <div class="d-flex flex-wrap align-items-center gap-2">
+    <div class="btn-group btn-group-sm" role="group" id="rangeFilterGroup">
+      <button type="button" class="btn btn-outline-secondary" data-range="today">Today</button>
+      <button type="button" class="btn btn-outline-secondary" data-range="7d">Last 7 Days</button>
+      <button type="button" class="btn btn-primary" data-range="30d">Last 30 Days</button>
+      <button type="button" class="btn btn-outline-secondary" data-range="custom" id="btnCustomRange">Custom</button>
+    </div>
+    <a href="{{ url_for('main.new_deployment') }}" class="btn btn-de-primary btn-sm">
+      <i class="bi bi-rocket-takeoff me-1"></i> New Deployment
+    </a>
+  </div>
+</div>
+
+<!-- Custom Date Range Bar -->
+<div id="customRangeBar" class="card-de p-3 mb-4 d-none">
+  <div class="row g-2 align-items-end">
+    <div class="col-sm-4 col-md-3">
+      <label class="form-label small fw-semibold mb-1">Start Date</label>
+      <input type="date" id="customStartDate" class="form-control form-control-sm" />
+    </div>
+    <div class="col-sm-4 col-md-3">
+      <label class="form-label small fw-semibold mb-1">End Date</label>
+      <input type="date" id="customEndDate" class="form-control form-control-sm" />
+    </div>
+    <div class="col-sm-4 col-md-3">
+      <button class="btn btn-primary btn-sm" onclick="loadDashboard('custom')">Apply Filter</button>
+    </div>
+  </div>
+</div>
+
+<!-- 8 KPI Cards -->
+<div class="row g-3 mb-4">
+  <div class="col-6 col-xl-3">
+    <div class="card-de card-de-hover kpi-card">
+      <div>
+        <div class="kpi-label">Total Applications</div>
+        <div class="kpi-value" id="kpiTotalApps">—</div>
+        <div class="kpi-sub">Registered apps</div>
+      </div>
+      <div class="kpi-icon icon-blue"><i class="bi bi-layers-fill"></i></div>
+    </div>
+  </div>
+  <div class="col-6 col-xl-3">
+    <div class="card-de card-de-hover kpi-card">
+      <div>
+        <div class="kpi-label">Total Deployments</div>
+        <div class="kpi-value" id="kpiTotalDeps">—</div>
+        <div class="kpi-sub"><span id="kpiActiveDeps">0</span> active now</div>
+      </div>
+      <div class="kpi-icon icon-violet"><i class="bi bi-rocket-takeoff-fill"></i></div>
+    </div>
+  </div>
+  <div class="col-6 col-xl-3">
+    <div class="card-de card-de-hover kpi-card">
+      <div>
+        <div class="kpi-label">Successful</div>
+        <div class="kpi-value text-success" id="kpiSuccessDeps">—</div>
+        <div class="kpi-sub">Success rate: <strong id="kpiSuccessRate">0%</strong></div>
+      </div>
+      <div class="kpi-icon icon-green"><i class="bi bi-check-circle-fill"></i></div>
+    </div>
+  </div>
+  <div class="col-6 col-xl-3">
+    <div class="card-de card-de-hover kpi-card">
+      <div>
+        <div class="kpi-label">Failed</div>
+        <div class="kpi-value text-danger" id="kpiFailedDeps">—</div>
+        <div class="kpi-sub">In selected range</div>
+      </div>
+      <div class="kpi-icon icon-red"><i class="bi bi-x-circle-fill"></i></div>
+    </div>
+  </div>
+  <div class="col-6 col-xl-3">
+    <div class="card-de card-de-hover kpi-card">
+      <div>
+        <div class="kpi-label">Running EC2</div>
+        <div class="kpi-value" id="kpiRunningEc2">—</div>
+        <div class="kpi-sub">Active instances</div>
+      </div>
+      <div class="kpi-icon icon-green"><i class="bi bi-hdd-rack-fill"></i></div>
+    </div>
+  </div>
+  <div class="col-6 col-xl-3">
+    <div class="card-de card-de-hover kpi-card">
+      <div>
+        <div class="kpi-label">Stopped EC2</div>
+        <div class="kpi-value" id="kpiStoppedEc2">—</div>
+        <div class="kpi-sub"><span id="kpiSgCount">0</span> security groups</div>
+      </div>
+      <div class="kpi-icon icon-amber"><i class="bi bi-pause-circle-fill"></i></div>
+    </div>
+  </div>
+  <div class="col-6 col-xl-3">
+    <div class="card-de card-de-hover kpi-card">
+      <div>
+        <div class="kpi-label">Est. AWS Cost</div>
+        <div class="kpi-value" id="kpiEstCost">$0.00</div>
+        <div class="kpi-sub">Proj. $<span id="kpiMonthlyCost">0.00</span>/mo</div>
+      </div>
+      <div class="kpi-icon icon-blue"><i class="bi bi-currency-dollar"></i></div>
+    </div>
+  </div>
+  <div class="col-6 col-xl-3">
+    <div class="card-de card-de-hover kpi-card">
+      <div>
+        <div class="kpi-label">Success Rate</div>
+        <div class="kpi-value" id="kpiRateCard">0%</div>
+        <div class="kpi-sub">Completed deploys</div>
+      </div>
+      <div class="kpi-icon icon-violet"><i class="bi bi-graph-up-arrow"></i></div>
+    </div>
+  </div>
+</div>
+
+<!-- Charts Row 1 -->
+<div class="row g-3 mb-4">
+  <div class="col-lg-8">
+    <div class="card-de p-4 h-100">
+      <div class="d-flex justify-content-between align-items-center mb-3">
+        <h6 class="fw-bold mb-0">Deployment Activity</h6>
+        <span class="small text-muted">Successful vs Failed over time</span>
+      </div>
+      <div style="height:260px;"><canvas id="chartActivity"></canvas></div>
+    </div>
+  </div>
+  <div class="col-lg-4">
+    <div class="card-de p-4 h-100">
+      <h6 class="fw-bold mb-3">Successful vs Failed</h6>
+      <div style="height:260px;"><canvas id="chartStatus"></canvas></div>
+    </div>
+  </div>
+</div>
+
+<!-- Charts Row 2 -->
+<div class="row g-3 mb-4">
+  <div class="col-lg-4">
+    <div class="card-de p-4 h-100">
+      <h6 class="fw-bold mb-3">Application Distribution</h6>
+      <div style="height:230px;"><canvas id="chartAppDist"></canvas></div>
+    </div>
+  </div>
+  <div class="col-lg-4">
+    <div class="card-de p-4 h-100">
+      <h6 class="fw-bold mb-3">AWS Resource Usage</h6>
+      <div style="height:230px;"><canvas id="chartResources"></canvas></div>
+    </div>
+  </div>
+  <div class="col-lg-4">
+    <div class="card-de p-4 h-100">
+      <div class="d-flex justify-content-between align-items-center mb-3">
+        <h6 class="fw-bold mb-0">Est. Monthly Cost ($)</h6>
+        <span class="small text-muted">Estimate only</span>
+      </div>
+      <div style="height:230px;"><canvas id="chartCost"></canvas></div>
+    </div>
+  </div>
+</div>
+
+<!-- Lower Operational Panels -->
+<div class="row g-3">
+  <div class="col-lg-7">
+    <div class="card-de overflow-hidden h-100">
+      <div class="px-4 py-3 border-bottom d-flex justify-content-between align-items-center">
+        <h6 class="fw-bold mb-0">Recent Deployments</h6>
+        <a href="{{ url_for('main.deployments_list') }}" class="small text-decoration-none">View all</a>
+      </div>
+      <div class="table-responsive">
+        <table class="table table-de mb-0">
+          <thead>
+            <tr><th>App</th><th>Branch</th><th>Instance</th><th>Status</th><th>Date</th></tr>
+          </thead>
+          <tbody id="recentDepsBody">
+            <tr><td colspan="5" class="text-center text-muted py-4">Loading deployments...</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <div class="col-lg-5">
+    <div class="card-de overflow-hidden h-100">
+      <div class="px-4 py-3 border-bottom d-flex justify-content-between align-items-center">
+        <h6 class="fw-bold mb-0">Application Health</h6>
+        <a href="{{ url_for('main.monitoring_page') }}" class="small text-decoration-none">Monitor</a>
+      </div>
+      <div class="p-3" id="appHealthList">
+        <div class="text-center text-muted small py-3">Loading health summary...</div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="row g-3 mt-1">
+  <div class="col-lg-7">
+    <div class="card-de overflow-hidden">
+      <div class="px-4 py-3 border-bottom">
+        <h6 class="fw-bold mb-0">Recent Activity</h6>
+      </div>
+      <div class="p-3" id="recentActivitiesList">
+        <div class="text-center text-muted small py-3">Loading activities...</div>
+      </div>
+    </div>
+  </div>
+  <div class="col-lg-5">
+    <div class="card-de overflow-hidden">
+      <div class="px-4 py-3 border-bottom d-flex justify-content-between align-items-center">
+        <h6 class="fw-bold mb-0">Notifications</h6>
+        <a href="{{ url_for('main.notifications_page') }}" class="small text-decoration-none">Manage</a>
+      </div>
+      <div class="p-3" id="dashboardNotifsList">
+        <div class="text-center text-muted small py-3">Loading notifications...</div>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+let charts = {};
+let currentRange = '30d';
+
+function upsertChart(id, config) {
+  if (charts[id]) charts[id].destroy();
+  charts[id] = new Chart(document.getElementById(id), config);
+}
+
+async function loadDashboard(rangeKey = '30d') {
+  currentRange = rangeKey;
+  let url = `/api/dashboard/summary?range=${encodeURIComponent(rangeKey)}`;
+  if (rangeKey === 'custom') {
+    const s = document.getElementById('customStartDate').value;
+    const e = document.getElementById('customEndDate').value;
+    if (s) url += `&start=${encodeURIComponent(s)}`;
+    if (e) url += `&end=${encodeURIComponent(e)}`;
+  }
+
+  try {
+    const data = await DE.api(url);
+    const k = data.kpis;
+    document.getElementById('kpiTotalApps').textContent = k.total_applications;
+    document.getElementById('kpiTotalDeps').textContent = k.total_deployments;
+    document.getElementById('kpiActiveDeps').textContent = k.active_deployments;
+    document.getElementById('kpiSuccessDeps').textContent = k.successful_deployments;
+    document.getElementById('kpiFailedDeps').textContent = k.failed_deployments;
+    document.getElementById('kpiSuccessRate').textContent = k.success_rate + '%';
+    document.getElementById('kpiRateCard').textContent = k.success_rate + '%';
+    document.getElementById('kpiRunningEc2').textContent = k.running_ec2;
+    document.getElementById('kpiStoppedEc2').textContent = k.stopped_ec2;
+    document.getElementById('kpiSgCount').textContent = k.security_groups;
+    document.getElementById('kpiEstCost').textContent = '$' + k.estimated_cost_usd.toFixed(2);
+    document.getElementById('kpiMonthlyCost').textContent = k.projected_monthly_usd.toFixed(2);
+
+    // Charts
+    upsertChart('chartActivity', {
+      type: 'line',
+      data: {
+        labels: data.charts.activity.labels,
+        datasets: [
+          {
+            label: 'Successful',
+            data: data.charts.activity.success,
+            borderColor: '#10b981',
+            backgroundColor: 'rgba(16,185,129,0.12)',
+            fill: true,
+            tension: 0.35,
+          },
+          {
+            label: 'Failed',
+            data: data.charts.activity.failed,
+            borderColor: '#ef4444',
+            backgroundColor: 'rgba(239,68,68,0.10)',
+            fill: true,
+            tension: 0.35,
+          }
+        ]
+      },
+      options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { position: 'bottom' } }, scales: { y: { beginAtZero: true, ticks: { precision: 0 } } } }
+    });
+
+    upsertChart('chartStatus', {
+      type: 'doughnut',
+      data: {
+        labels: data.charts.status_breakdown.labels,
+        datasets: [{ data: data.charts.status_breakdown.values, backgroundColor: ['#10b981', '#ef4444', '#2563eb'], borderWidth: 0 }]
+      },
+      options: { responsive: true, maintainAspectRatio: false, cutout: '66%', plugins: { legend: { position: 'bottom' } } }
+    });
+
+    upsertChart('chartAppDist', {
+      type: 'doughnut',
+      data: {
+        labels: data.charts.app_distribution.labels,
+        datasets: [{ data: data.charts.app_distribution.values, backgroundColor: ['#2563eb', '#7c3aed', '#06b6d4', '#10b981', '#f59e0b'], borderWidth: 0 }]
+      },
+      options: { responsive: true, maintainAspectRatio: false, cutout: '60%', plugins: { legend: { position: 'bottom' } } }
+    });
+
+    upsertChart('chartResources', {
+      type: 'bar',
+      data: {
+        labels: data.charts.resource_usage.labels,
+        datasets: [{ label: 'Count', data: data.charts.resource_usage.values, backgroundColor: ['#10b981', '#f59e0b', '#7c3aed'], borderRadius: 8 }]
+      },
+      options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false } }, scales: { y: { beginAtZero: true, ticks: { precision: 0 } } } }
+    });
+
+    upsertChart('chartCost', {
+      type: 'bar',
+      data: {
+        labels: data.charts.cost_estimation.labels,
+        datasets: [{ label: 'USD / mo', data: data.charts.cost_estimation.values, backgroundColor: '#2563eb', borderRadius: 8 }]
+      },
+      options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false } }, scales: { y: { beginAtZero: true } } }
+    });
+
+    // Recent Deployments
+    const depBody = document.getElementById('recentDepsBody');
+    if (!data.recent_deployments.length) {
+      depBody.innerHTML = `<tr><td colspan="5" class="empty-state py-4"><i class="bi bi-rocket"></i>No deployments yet. <a href="/deployments/new">Launch your first app</a>.</td></tr>`;
+    } else {
+      depBody.innerHTML = data.recent_deployments.map(d => `
+        <tr>
+          <td><a href="/deployments/${d.id}" class="fw-semibold text-decoration-none">${DE.esc(d.app_name)}</a></td>
+          <td><span class="font-mono small">${DE.esc(d.repository_branch)}</span></td>
+          <td><span class="font-mono small">${DE.esc(d.instance_id || '—')}</span></td>
+          <td>${DE.statusBadge(d.deployment_status)}</td>
+          <td class="small text-muted">${DE.formatDate(d.deployed_at)}</td>
+        </tr>`).join('');
+    }
+
+    // App Health
+    const hcEl = document.getElementById('appHealthList');
+    if (!data.app_health.length) {
+      hcEl.innerHTML = `<div class="empty-state py-3"><i class="bi bi-heart-pulse"></i>Register an application to track health.</div>`;
+    } else {
+      hcEl.innerHTML = data.app_health.map(a => `
+        <div class="d-flex justify-content-between align-items-center py-2 border-bottom">
+          <div>
+            <a href="/applications/${a.id}" class="fw-semibold text-decoration-none small">${DE.esc(a.app_name)}</a>
+            <div class="text-muted" style="font-size:.74rem">${DE.esc(a.deployment_type)} · ${a.response_time !== null ? a.response_time + ' ms' : 'Not checked'}</div>
+          </div>
+          ${DE.statusBadge(a.health_status)}
+        </div>`).join('');
+    }
+
+    // Recent Activities
+    const actEl = document.getElementById('recentActivitiesList');
+    if (!data.recent_activities.length) {
+      actEl.innerHTML = `<div class="text-muted small text-center py-3">No activity recorded yet.</div>`;
+    } else {
+      actEl.innerHTML = data.recent_activities.map(a => `
+        <div class="d-flex justify-content-between align-items-start py-2 border-bottom gap-2">
+          <div class="small">
+            <span class="fw-semibold">${DE.esc(a.user_name)}</span>: ${DE.esc(a.activity)}
+          </div>
+          <span class="text-muted flex-shrink-0" style="font-size:.74rem">${DE.formatDate(a.created_at)}</span>
+        </div>`).join('');
+    }
+
+    // Notifications
+    const nEl = document.getElementById('dashboardNotifsList');
+    if (!data.notifications.length) {
+      nEl.innerHTML = `<div class="text-muted small text-center py-3">No notifications yet.</div>`;
+    } else {
+      nEl.innerHTML = data.notifications.map(n => `
+        <div class="py-2 border-bottom">
+          <div class="fw-semibold small">${DE.esc(n.title)}</div>
+          <div class="text-muted" style="font-size:.76rem">${DE.esc(n.message)}</div>
+        </div>`).join('');
+    }
+  } catch (err) {
+    DE.toast(err.message, 'danger');
+  }
+}
+
+document.querySelectorAll('#rangeFilterGroup button').forEach(btn => {
+  btn.addEventListener('click', () => {
+    document.querySelectorAll('#rangeFilterGroup button').forEach(b => {
+      b.classList.remove('btn-primary');
+      b.classList.add('btn-outline-secondary');
+    });
+    btn.classList.remove('btn-outline-secondary');
+    btn.classList.add('btn-primary');
+    const rk = btn.dataset.range;
+    document.getElementById('customRangeBar').classList.toggle('d-none', rk !== 'custom');
+    if (rk !== 'custom') loadDashboard(rk);
+  });
+});
+
+document.addEventListener('DOMContentLoaded', () => loadDashboard('30d'));
+</script>
+{% endblock %}

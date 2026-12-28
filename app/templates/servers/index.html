@@ -1,0 +1,95 @@
+{% extends "base.html" %}
+{% block title %}Servers &amp; EC2 Management{% endblock %}
+{% block content %}
+<div class="mb-4">
+  <h1 class="page-title">Server &amp; Application Management</h1>
+  <p class="page-subtitle">Application service controls and EC2 instance controls are strictly separated.</p>
+</div>
+
+<div class="row g-4">
+  <div class="col-12">
+    <div class="card-de overflow-hidden">
+      <div class="px-4 py-3 border-bottom bg-light">
+        <h6 class="fw-bold mb-0"><i class="bi bi-app-indicator text-primary me-2"></i>Application Service Operations</h6>
+        <div class="small text-muted">Stopping an application service does <strong>not</strong> stop its EC2 instance.</div>
+      </div>
+      <div class="table-responsive">
+        <table class="table table-de mb-0">
+          <thead><tr><th>Application</th><th>Service Status</th><th>Live URL</th><th class="text-end">App Service Controls</th></tr></thead>
+          <tbody id="appServicesBody"><tr><td colspan="4" class="text-center text-muted py-4">Loading...</td></tr></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <div class="col-12">
+    <div class="card-de overflow-hidden">
+      <div class="px-4 py-3 border-bottom bg-light">
+        <h6 class="fw-bold mb-0"><i class="bi bi-hdd-rack-fill text-primary me-2"></i>AWS EC2 Instance Operations</h6>
+        <div class="small text-muted">Starts, stops, or reboots the underlying virtual machine instance.</div>
+      </div>
+      <div class="table-responsive">
+        <table class="table table-de mb-0">
+          <thead><tr><th>Instance ID</th><th>Mapped App</th><th>Region / Type</th><th>EC2 State</th><th class="text-end">EC2 Controls</th></tr></thead>
+          <tbody id="ec2Body"><tr><td colspan="5" class="text-center text-muted py-4">Loading...</td></tr></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+async function loadServers() {
+  const [appsRes, resData] = await Promise.all([
+    DE.api('/api/applications'),
+    DE.api('/api/resources?type=EC2%20Instance'),
+  ]);
+  const aBody = document.getElementById('appServicesBody');
+  if (!appsRes.applications.length) {
+    aBody.innerHTML = `<tr><td colspan="4" class="empty-state py-4">No applications registered.</td></tr>`;
+  } else {
+    aBody.innerHTML = appsRes.applications.map(a => `
+      <tr>
+        <td><a href="/applications/${a.id}" class="fw-bold text-decoration-none">${DE.esc(a.app_name)}</a><div class="small text-muted">${DE.esc(a.deployment_type)}</div></td>
+        <td>${DE.statusBadge(a.service_status)}</td>
+        <td class="font-mono small">${a.app_url ? `<a href="${DE.esc(a.app_url)}" target="_blank" rel="noopener">${DE.esc(a.app_url)}</a>` : 'Not deployed'}</td>
+        <td class="text-end text-nowrap">
+          <button class="btn btn-sm btn-outline-success" onclick="appOp(${a.id}, 'start')">Start</button>
+          <button class="btn btn-sm btn-outline-warning" onclick="appOp(${a.id}, 'stop')">Stop</button>
+          <button class="btn btn-sm btn-outline-primary" onclick="appOp(${a.id}, 'restart')">Restart</button>
+          <a href="/deployments/new?app_id=${a.id}" class="btn btn-sm btn-primary">Redeploy</a>
+        </td>
+      </tr>`).join('');
+  }
+
+  const eBody = document.getElementById('ec2Body');
+  if (!resData.resources.length) {
+    eBody.innerHTML = `<tr><td colspan="5" class="empty-state py-4">No active EC2 instances provisioned yet.</td></tr>`;
+  } else {
+    eBody.innerHTML = resData.resources.map(r => `
+      <tr>
+        <td class="font-mono fw-semibold">${DE.esc(r.resource_id)}${r.is_mock ? ' <span class="badge bg-warning-subtle text-warning" style="font-size:.62rem">MOCK</span>' : ''}</td>
+        <td>${DE.esc(r.app_name)}</td>
+        <td class="small font-mono">${DE.esc(r.region)} · ${DE.esc(r.instance_type || '—')}</td>
+        <td>${DE.statusBadge(r.resource_status)}</td>
+        <td class="text-end text-nowrap">
+          <button class="btn btn-sm btn-outline-success" onclick="ec2Op('${DE.esc(r.resource_id)}', 'start')">Start EC2</button>
+          <button class="btn btn-sm btn-outline-warning" onclick="ec2Op('${DE.esc(r.resource_id)}', 'stop')">Stop EC2</button>
+          <button class="btn btn-sm btn-outline-secondary" onclick="ec2Op('${DE.esc(r.resource_id)}', 'reboot')">Reboot EC2</button>
+        </td>
+      </tr>`).join('');
+  }
+}
+async function appOp(id, action) {
+  try { const r = await DE.api(`/api/applications/${id}/service/${action}`, { method: 'POST' }); DE.toast(r.message, 'success'); loadServers(); }
+  catch (e) { DE.toast(e.message, 'danger'); }
+}
+async function ec2Op(id, action) {
+  try { const r = await DE.api(`/api/instances/${id}/${action}`, { method: 'POST' }); DE.toast(r.message, 'success'); loadServers(); }
+  catch (e) { DE.toast(e.message, 'danger'); }
+}
+document.addEventListener('DOMContentLoaded', loadServers);
+</script>
+{% endblock %}

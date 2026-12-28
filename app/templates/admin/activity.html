@@ -1,0 +1,71 @@
+{% extends "base.html" %}
+{% block title %}Activity Logs{% endblock %}
+{% block content %}
+<div class="mb-4">
+  <h1 class="page-title">User Activity &amp; Audit Logs</h1>
+  <p class="page-subtitle">Search and filter authentication, deployments, environment changes, EC2 operations, and permission audits.</p>
+</div>
+
+<div class="card-de p-3 mb-4">
+  <div class="row g-2">
+    <div class="col-md-4"><input type="text" id="actSearch" class="form-control form-control-sm" placeholder="Search activity or user..." oninput="loadActivity()" /></div>
+    <div class="col-md-3">
+      <select id="actType" class="form-select form-select-sm" onchange="loadActivity()">
+        <option value="">All Activity Types</option>
+        {% for t in ['login', 'logout', 'login_failed', 'user_register', 'app_created', 'app_updated', 'repo_changed', 'deployment_requested', 'deployment_success', 'deployment_failed', 'env_config_changed', 'rollback_requested', 'rollback_completed', 'ec2_operation', 'app_service_operation', 'environment_destroyed', 'template_changed', 'permission_changed'] %}
+        <option value="{{ t }}">{{ t }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div class="col-md-2"><input type="date" id="actFrom" class="form-control form-control-sm" onchange="loadActivity()" /></div>
+    <div class="col-md-2"><input type="date" id="actTo" class="form-control form-control-sm" onchange="loadActivity()" /></div>
+    <div class="col-md-1 d-grid"><button class="btn btn-sm btn-outline-secondary" onclick="resetAct()">Reset</button></div>
+  </div>
+</div>
+
+<div class="card-de overflow-hidden">
+  <div class="table-responsive">
+    <table class="table table-de mb-0">
+      <thead><tr><th>ID</th><th>User</th><th>Type</th><th>Activity</th><th>Application</th><th>Status</th><th>Timestamp</th></tr></thead>
+      <tbody id="actBody"><tr><td colspan="7" class="text-center text-muted py-4">Loading logs...</td></tr></tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+async function loadActivity() {
+  const qs = new URLSearchParams({
+    search: document.getElementById('actSearch').value,
+    type: document.getElementById('actType').value,
+    from: document.getElementById('actFrom').value,
+    to: document.getElementById('actTo').value,
+  });
+  const res = await DE.api('/api/admin/activity?' + qs.toString());
+  const body = document.getElementById('actBody');
+  if (!res.activities.length) {
+    body.innerHTML = `<tr><td colspan="7" class="empty-state py-4">No activity logs found.</td></tr>`;
+    return;
+  }
+  body.innerHTML = res.activities.map(a => `
+    <tr>
+      <td class="small text-muted">#${a.id}</td>
+      <td class="small"><div class="fw-semibold">${DE.esc(a.user_name)}</div><div class="text-muted">${DE.esc(a.user_email || '')}</div></td>
+      <td><span class="badge bg-light text-dark border font-mono">${DE.esc(a.activity_type)}</span></td>
+      <td class="small">${DE.esc(a.activity)}</td>
+      <td class="small">${DE.esc(a.app_name || '—')}</td>
+      <td>${DE.statusBadge(a.activity_status)}</td>
+      <td class="small text-muted">${DE.formatDate(a.created_at)}</td>
+    </tr>`).join('');
+}
+function resetAct() {
+  document.getElementById('actSearch').value = '';
+  document.getElementById('actType').value = '';
+  document.getElementById('actFrom').value = '';
+  document.getElementById('actTo').value = '';
+  loadActivity();
+}
+document.addEventListener('DOMContentLoaded', loadActivity);
+</script>
+{% endblock %}

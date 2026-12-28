@@ -1,0 +1,70 @@
+{% extends "base.html" %}
+{% block title %}AWS Cost Estimation{% endblock %}
+{% block content %}
+<div class="mb-4">
+  <h1 class="page-title">AWS Cost Estimation</h1>
+  <p class="page-subtitle">Formula: <code>Estimated Cost = Hourly Instance Rate × Running Hours</code></p>
+</div>
+
+<div class="alert alert-warning small d-flex align-items-start gap-2 mb-4">
+  <i class="bi bi-info-circle-fill mt-1"></i>
+  <div id="costDisclaimer">Cost figures are estimates only and NOT actual AWS billing amounts. They may exclude EBS storage, data transfer, snapshots, and taxes.</div>
+</div>
+
+<div id="costWarningsBox"></div>
+
+<div class="row g-3 mb-4">
+  <div class="col-6 col-lg-3"><div class="card-de p-3"><div class="kpi-label">Hourly Burn Rate</div><div class="kpi-value" id="costHourly">$0.00</div></div></div>
+  <div class="col-6 col-lg-3"><div class="card-de p-3"><div class="kpi-label">Daily Estimate</div><div class="kpi-value" id="costDaily">$0.00</div></div></div>
+  <div class="col-6 col-lg-3"><div class="card-de p-3"><div class="kpi-label">Monthly Projection</div><div class="kpi-value text-primary" id="costMonthly">$0.00</div><div class="kpi-sub">Budget: $<span id="costBudget">100.00</span></div></div></div>
+  <div class="col-6 col-lg-3"><div class="card-de p-3"><div class="kpi-label">Accrued Total</div><div class="kpi-value" id="costAccrued">$0.00</div></div></div>
+</div>
+
+<div class="card-de overflow-hidden">
+  <div class="table-responsive">
+    <table class="table table-de mb-0">
+      <thead>
+        <tr><th>Instance ID</th><th>Application</th><th>Type / Region</th><th>Status</th><th>Running Hrs</th><th>Hourly</th><th>Daily</th><th>Monthly</th><th>Est. Total</th></tr>
+      </thead>
+      <tbody id="costTableBody"><tr><td colspan="9" class="text-center text-muted py-5">Calculating estimates...</td></tr></tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+async function loadCosts() {
+  const res = await DE.api('/api/costs');
+  const s = res.summary;
+  document.getElementById('costDisclaimer').textContent = res.disclaimer;
+  document.getElementById('costHourly').textContent = '$' + s.total_hourly_usd.toFixed(4);
+  document.getElementById('costDaily').textContent = '$' + s.total_daily_usd.toFixed(2);
+  document.getElementById('costMonthly').textContent = '$' + s.total_monthly_usd.toFixed(2);
+  document.getElementById('costBudget').textContent = s.monthly_budget_usd.toFixed(2);
+  document.getElementById('costAccrued').textContent = '$' + s.total_accrued_usd.toFixed(2);
+
+  const wBox = document.getElementById('costWarningsBox');
+  wBox.innerHTML = res.warnings.map(w => `<div class="alert alert-danger small py-2 mb-2"><i class="bi bi-exclamation-triangle-fill me-2"></i>${DE.esc(w)}</div>`).join('');
+
+  const body = document.getElementById('costTableBody');
+  if (!res.instances.length) {
+    body.innerHTML = `<tr><td colspan="9" class="empty-state"><i class="bi bi-currency-dollar"></i>No active EC2 instances to estimate.</td></tr>`;
+    return;
+  }
+  body.innerHTML = res.instances.map(i => `
+    <tr class="${i.long_running ? 'table-warning' : ''}">
+      <td class="font-mono small fw-semibold">${DE.esc(i.resource_id)}${i.is_mock ? ' <span class="badge bg-warning-subtle text-warning" style="font-size:.6rem">MOCK</span>' : ''}</td>
+      <td>${DE.esc(i.app_name)} <div class="small text-muted text-capitalize">${DE.esc(i.environment)}</div></td>
+      <td class="font-mono small">${DE.esc(i.instance_type)} · ${DE.esc(i.region)}</td>
+      <td>${DE.statusBadge(i.status)}</td>
+      <td class="small">${i.running_hours}h ${i.long_running ? '<span class="badge bg-danger ms-1">Long-running</span>' : ''}</td>
+      <td class="font-mono small">$${i.hourly_rate.toFixed(4)}</td>
+      <td class="font-mono small">$${i.daily_estimate.toFixed(2)}</td>
+      <td class="font-mono small fw-semibold">$${i.monthly_estimate.toFixed(2)}</td>
+      <td class="font-mono small fw-bold">$${i.estimated_total.toFixed(2)}</td>
+    </tr>`).join('');
+}
+document.addEventListener('DOMContentLoaded', loadCosts);
+</script>
+{% endblock %}

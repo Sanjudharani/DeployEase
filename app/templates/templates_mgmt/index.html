@@ -1,0 +1,184 @@
+{% extends "base.html" %}
+{% block title %}Deployment Templates{% endblock %}
+{% block content %}
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-4">
+  <div>
+    <h1 class="page-title">Deployment Templates</h1>
+    <p class="page-subtitle">Predefined runtime stacks (PHP, Laravel, Flask, Node.js, WordPress) and custom configurations.</p>
+  </div>
+  {% if current_user.is_admin %}
+  <button class="btn btn-de-primary" onclick="openTemplateModal()">
+    <i class="bi bi-plus-lg me-1"></i> Create Custom Template
+  </button>
+  {% endif %}
+</div>
+
+<div class="row g-3" id="templatesGrid">
+  <div class="col-12 text-center text-muted py-5">Loading templates...</div>
+</div>
+
+<!-- View / Edit Template Modal -->
+<div class="modal fade" id="tplModal" tabindex="-1">
+  <div class="modal-dialog modal-lg modal-dialog-centered">
+    <div class="modal-content border-0 shadow-lg rounded-4">
+      <form id="tplForm" onsubmit="saveTemplate(event)">
+        <div class="modal-header">
+          <h5 class="modal-title fw-bold" id="tplModalTitle">Template</h5>
+          <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+        </div>
+        <div class="modal-body">
+          <input type="hidden" id="tplId" />
+          <div class="row g-3">
+            <div class="col-md-6">
+              <label class="form-label small fw-semibold">Template Name</label>
+              <input type="text" id="tplName" class="form-control" required {% if not current_user.is_admin %}disabled{% endif %} />
+            </div>
+            <div class="col-md-3">
+              <label class="form-label small fw-semibold">Application Type</label>
+              <select id="tplType" class="form-select" {% if not current_user.is_admin %}disabled{% endif %}>
+                {% for t in app_types %}<option value="{{ t }}">{{ t }}</option>{% endfor %}
+              </select>
+            </div>
+            <div class="col-md-3">
+              <label class="form-label small fw-semibold">Version</label>
+              <input type="text" id="tplVersion" class="form-control" value="1.0.0" {% if not current_user.is_admin %}disabled{% endif %} />
+            </div>
+            <div class="col-md-4">
+              <label class="form-label small fw-semibold">Default Port</label>
+              <input type="number" id="tplPort" class="form-control" value="80" {% if not current_user.is_admin %}disabled{% endif %} />
+            </div>
+            <div class="col-md-4">
+              <label class="form-label small fw-semibold">Required Files (comma-sep)</label>
+              <input type="text" id="tplFiles" class="form-control" placeholder="app.py, requirements.txt" {% if not current_user.is_admin %}disabled{% endif %} />
+            </div>
+            <div class="col-md-4">
+              <label class="form-label small fw-semibold">Packages (comma-sep)</label>
+              <input type="text" id="tplPackages" class="form-control" placeholder="Python 3, Gunicorn, Nginx" {% if not current_user.is_admin %}disabled{% endif %} />
+            </div>
+            <div class="col-12">
+              <label class="form-label small fw-semibold">Description</label>
+              <textarea id="tplDesc" class="form-control" rows="2" {% if not current_user.is_admin %}disabled{% endif %}></textarea>
+            </div>
+            <div class="col-12">
+              <label class="form-label small fw-semibold">Deployment Script (Bash / User Data)</label>
+              <textarea id="tplScript" class="form-control font-mono small" rows="10" {% if not current_user.is_admin %}readonly{% endif %}></textarea>
+            </div>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-light" data-bs-dismiss="modal">Close</button>
+          {% if current_user.is_admin %}
+          <button type="submit" class="btn btn-de-primary">Save Template</button>
+          {% endif %}
+        </div>
+      </form>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+const IS_ADMIN = {{ 'true' if current_user.is_admin else 'false' }};
+let tplModal;
+
+async function loadTemplates() {
+  const res = await DE.api('/api/templates?include_script=1');
+  const grid = document.getElementById('templatesGrid');
+  if (!res.templates.length) {
+    grid.innerHTML = `<div class="col-12 empty-state">No templates found.</div>`;
+    return;
+  }
+  grid.innerHTML = res.templates.map(t => `
+    <div class="col-md-6 col-xl-4">
+      <div class="card-de card-de-hover p-4 h-100 d-flex flex-column">
+        <div class="d-flex justify-content-between align-items-start mb-2">
+          <div>
+            <span class="badge bg-primary-subtle text-primary mb-1">${DE.esc(t.application_type)}</span>
+            ${t.is_system ? '<span class="badge bg-light text-dark border ms-1">Predefined</span>' : '<span class="badge bg-info-subtle text-info ms-1">Custom</span>'}
+          </div>
+          ${DE.statusBadge(t.status)}
+        </div>
+        <h5 class="fw-bold mb-1">${DE.esc(t.template_name)}</h5>
+        <div class="small text-muted mb-2 font-mono">v${DE.esc(t.version)} · Port ${t.default_port}</div>
+        <p class="small text-muted flex-grow-1">${DE.esc(t.description || '')}</p>
+        <div class="d-flex flex-wrap gap-1 mb-3">
+          ${(t.packages || []).map(p => `<span class="badge bg-light text-dark border fw-normal">${DE.esc(p)}</span>`).join('')}
+        </div>
+        <div class="d-flex gap-2 mt-auto">
+          <button class="btn btn-sm btn-outline-primary flex-grow-1" onclick='viewOrEditTemplate(${t.id})'>
+            <i class="bi ${IS_ADMIN ? 'bi-pencil' : 'bi-code-square'} me-1"></i>${IS_ADMIN ? 'Edit / Script' : 'View Script'}
+          </button>
+          ${IS_ADMIN ? `<button class="btn btn-sm btn-outline-${t.status === 'active' ? 'warning' : 'success'}" onclick="toggleTemplate(${t.id}, '${t.status === 'active' ? 'disabled' : 'active'}')">
+            ${t.status === 'active' ? 'Disable' : 'Enable'}
+          </button>` : ''}
+        </div>
+      </div>
+    </div>`).join('');
+}
+
+function openTemplateModal() {
+  document.getElementById('tplModalTitle').textContent = 'Create Custom Template';
+  document.getElementById('tplId').value = '';
+  document.getElementById('tplForm').reset();
+  document.getElementById('tplVersion').value = '1.0.0';
+  document.getElementById('tplScript').value = '#!/usr/bin/env bash\nset -euo pipefail\necho "Custom DeployEase template"\n';
+  tplModal.show();
+}
+
+async function viewOrEditTemplate(id) {
+  const res = await DE.api(`/api/templates/${id}`);
+  const t = res.template;
+  document.getElementById('tplModalTitle').textContent = IS_ADMIN ? `Edit: ${t.template_name}` : t.template_name;
+  document.getElementById('tplId').value = t.id;
+  document.getElementById('tplName').value = t.template_name;
+  document.getElementById('tplType').value = t.application_type;
+  document.getElementById('tplVersion').value = t.version;
+  document.getElementById('tplPort').value = t.default_port;
+  document.getElementById('tplFiles').value = (t.required_files || []).join(', ');
+  document.getElementById('tplPackages').value = (t.packages || []).join(', ');
+  document.getElementById('tplDesc').value = t.description || '';
+  document.getElementById('tplScript').value = t.script_content || '';
+  tplModal.show();
+}
+
+async function saveTemplate(e) {
+  e.preventDefault();
+  const id = document.getElementById('tplId').value;
+  const payload = {
+    template_name: document.getElementById('tplName').value.trim(),
+    application_type: document.getElementById('tplType').value,
+    version: document.getElementById('tplVersion').value.trim(),
+    default_port: parseInt(document.getElementById('tplPort').value, 10),
+    required_files: document.getElementById('tplFiles').value,
+    packages: document.getElementById('tplPackages').value,
+    description: document.getElementById('tplDesc').value.trim(),
+    script_content: document.getElementById('tplScript').value,
+  };
+  try {
+    if (id) {
+      await DE.api(`/api/templates/${id}`, { method: 'PUT', body: payload });
+      DE.toast('Template updated.', 'success');
+    } else {
+      await DE.api('/api/templates', { method: 'POST', body: payload });
+      DE.toast('Custom template created.', 'success');
+    }
+    tplModal.hide();
+    loadTemplates();
+  } catch (err) { DE.toast(err.message, 'danger'); }
+}
+
+async function toggleTemplate(id, status) {
+  try {
+    await DE.api(`/api/templates/${id}`, { method: 'PUT', body: { status } });
+    DE.toast(`Template ${status}.`, 'success');
+    loadTemplates();
+  } catch (err) { DE.toast(err.message, 'danger'); }
+}
+
+document.addEventListener('DOMContentLoaded', () => {
+  tplModal = new bootstrap.Modal(document.getElementById('tplModal'));
+  loadTemplates();
+});
+</script>
+{% endblock %}

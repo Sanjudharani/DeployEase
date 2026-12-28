@@ -1,0 +1,122 @@
+{% extends "base.html" %}
+{% block title %}Deployment #{{ deployment.id }}{% endblock %}
+{% block content %}
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-4">
+  <div>
+    <a href="{{ url_for('main.deployments_list') }}" class="small text-decoration-none text-muted"><i class="bi bi-arrow-left"></i> Back to Deployments</a>
+    <h1 class="page-title mt-1">Deployment #{{ deployment.id }} — {{ deployment.application.app_name }}</h1>
+    <p class="page-subtitle">Branch <span class="font-mono">{{ deployment.repository_branch }}</span> · Region {{ deployment.region }} · {{ deployment.instance_type }} {% if deployment.is_mock %}<span class="badge bg-warning-subtle text-warning ms-1">MOCK AWS</span>{% endif %}</p>
+  </div>
+  <div class="d-flex gap-2">
+    <a href="/api/deployments/{{ deployment.id }}/logs/download" class="btn btn-outline-secondary btn-sm"><i class="bi bi-download me-1"></i> Download Logs</a>
+    {% if deployment.deployment_status in ('Running', 'Rolled Back') %}
+    <button class="btn btn-warning btn-sm" onclick="triggerRollback()"><i class="bi bi-arrow-counterclockwise me-1"></i> One-Click Rollback</button>
+    {% endif %}
+  </div>
+</div>
+
+<!-- Live Progress -->
+<div class="card-de p-4 mb-4">
+  <div class="d-flex justify-content-between align-items-center mb-2">
+    <div class="d-flex align-items-center gap-3">
+      <span id="depStatusBadge">{{ deployment.deployment_status }}</span>
+      <span id="depStepText" class="small text-muted">{{ deployment.current_step or '' }}</span>
+    </div>
+    <span id="depProgressPct" class="fw-bold small">{{ deployment.progress_pct }}%</span>
+  </div>
+  <div class="progress" style="height:10px;">
+    <div id="depProgressBar" class="progress-bar progress-bar-striped progress-bar-animated" style="width: {{ deployment.progress_pct }}%"></div>
+  </div>
+</div>
+
+<div class="row g-3 mb-4">
+  <div class="col-md-3"><div class="card-de p-3"><div class="kpi-label">EC2 Instance ID</div><div id="metaInstance" class="font-mono small fw-semibold">{{ deployment.instance_id or '—' }}</div></div></div>
+  <div class="col-md-3"><div class="card-de p-3"><div class="kpi-label">Public IP</div><div id="metaIp" class="font-mono small fw-semibold">{{ deployment.public_ip or '—' }}</div></div></div>
+  <div class="col-md-3"><div class="card-de p-3"><div class="kpi-label">Security Group</div><div id="metaSg" class="font-mono small fw-semibold">{{ deployment.security_group_id or '—' }}</div></div></div>
+  <div class="col-md-3"><div class="card-de p-3"><div class="kpi-label">Application URL</div><div id="metaUrl" class="font-mono small text-truncate">{{ deployment.app_url or '—' }}</div></div></div>
+</div>
+
+<!-- Live Logs Console -->
+<div class="card-de p-4">
+  <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+    <h6 class="fw-bold mb-0"><i class="bi bi-terminal me-2"></i>Deployment Logs</h6>
+    <div class="d-flex gap-2">
+      <select id="logLevelFilter" class="form-select form-select-sm" style="width:130px;" onchange="fetchLogs()">
+        <option value="">All Levels</option>
+        <option value="INFO">INFO</option>
+        <option value="SUCCESS">SUCCESS</option>
+        <option value="WARNING">WARNING</option>
+        <option value="ERROR">ERROR</option>
+      </select>
+      <input type="text" id="logSearch" class="form-control form-control-sm" style="width:180px;" placeholder="Filter logs..." oninput="fetchLogs()" />
+    </div>
+  </div>
+  <div id="logConsole" class="log-console">Loading logs...</div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+const DEP_ID = {{ deployment.id }};
+const ACTIVE_STATES = ['Pending', 'Validating', 'Provisioning', 'Installing', 'Deploying', 'Health Checking', 'Rolling Back'];
+let pollTimer = null;
+
+async function fetchDetails() {
+  const res = await DE.api(`/api/deployments/${DEP_ID}`);
+  const d = res.deployment;
+  document.getElementById('depStatusBadge').innerHTML = DE.statusBadge(d.deployment_status);
+  document.getElementById('depStepText').textContent = d.current_step || '';
+  document.getElementById('depProgressPct').textContent = d.progress_pct + '%';
+  const bar = document.getElementById('depProgressBar');
+  bar.style.width = d.progress_pct + '%';
+  if (!ACTIVE_STATES.includes(d.deployment_status)) {
+    bar.classList.remove('progress-bar-animated', 'progress-bar-striped');
+    bar.classList.toggle('bg-success', d.deployment_status === 'Running' || d.deployment_status === 'Rolled Back');
+    bar.classList.toggle('bg-danger', d.deployment_status === 'Failed');
+    if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
+  }
+  document.getElementById('metaInstance').textContent = d.instance_id || '—';
+  document.getElementById('metaIp').textContent = d.public_ip || '—';
+  document.getElementById('metaSg').textContent = d.security_group_id || '—';
+  document.getElementById('metaUrl').innerHTML = d.app_url
+    ? `<a href="${DE.esc(d.app_url)}" target="_blank" rel="noopener">${DE.esc(d.app_url)}</a>` : '—';
+}
+
+async function fetchLogs() {
+  const qs = new URLSearchParams({
+    level: document.getElementById('logLevelFilter').value,
+    search: document.getElementById('logSearch').value,
+  });
+  const res = await DE.api(`/api/deployments/${DEP_ID}/logs?` + qs.toString());
+  const box = document.getElementById('logConsole');
+  if (!res.logs.length) {
+    box.innerHTML = `<div class="text-secondary">No log lines match the current filter.</div>`;
+    return;
+  }
+  box.innerHTML = res.logs.map(l => `
+    <div class="log-line">
+      <span class="log-ts">[${DE.esc((l.created_at || '').replace('T', ' ').slice(0, 19))}]</span>
+      <span class="log-lvl-${DE.esc(l.log_level)}">[${DE.esc(l.log_level)}]</span>
+      <span class="log-stage">[${DE.esc(l.stage || 'system')}]</span>
+      <span>${DE.esc(l.log_content)}</span>
+    </div>`).join('');
+  box.scrollTop = box.scrollHeight;
+}
+
+async function triggerRollback() {
+  if (!confirm(`Roll back to Deployment #${DEP_ID}? (Restores code & config only; database schema rollback is out of scope.)`)) return;
+  try {
+    await DE.api(`/api/deployments/${DEP_ID}/rollback`, { method: 'POST' });
+    DE.toast('Rollback initiated.', 'info');
+    fetchDetails();
+    fetchLogs();
+  } catch (err) { DE.toast(err.message, 'danger'); }
+}
+
+document.addEventListener('DOMContentLoaded', () => {
+  fetchDetails();
+  fetchLogs();
+  pollTimer = setInterval(() => { fetchDetails(); fetchLogs(); }, 2000);
+});
+</script>
+{% endblock %}

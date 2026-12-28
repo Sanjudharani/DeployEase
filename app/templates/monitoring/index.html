@@ -1,0 +1,59 @@
+{% extends "base.html" %}
+{% block title %}Health Monitoring{% endblock %}
+{% block content %}
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-4">
+  <div>
+    <h1 class="page-title">Application Health Monitoring</h1>
+    <p class="page-subtitle">Auto-refreshes every {{ refresh_interval }} seconds using HTTP availability checks.</p>
+  </div>
+  <button class="btn btn-outline-primary btn-sm" onclick="loadMonitoring()"><i class="bi bi-arrow-clockwise me-1"></i> Refresh Now</button>
+</div>
+
+<div class="card-de overflow-hidden">
+  <div class="table-responsive">
+    <table class="table table-de mb-0">
+      <thead>
+        <tr>
+          <th>Application</th><th>Application URL</th><th>Health Status</th><th>HTTP Code</th><th>Response Time</th><th>Last Checked</th><th class="text-end">Action</th>
+        </tr>
+      </thead>
+      <tbody id="monitoringBody"><tr><td colspan="7" class="text-center text-muted py-5">Loading health status...</td></tr></tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+const INTERVAL_MS = {{ refresh_interval }} * 1000;
+async function loadMonitoring() {
+  const res = await DE.api('/api/monitoring');
+  const body = document.getElementById('monitoringBody');
+  if (!res.monitors.length) {
+    body.innerHTML = `<tr><td colspan="7" class="empty-state"><i class="bi bi-heart-pulse"></i>No applications registered to monitor yet.</td></tr>`;
+    return;
+  }
+  body.innerHTML = res.monitors.map(m => `
+    <tr>
+      <td><a href="/applications/${m.application_id}" class="fw-bold text-decoration-none">${DE.esc(m.app_name)}</a><div class="small text-muted">${DE.esc(m.deployment_type)}</div></td>
+      <td class="font-mono small">${m.app_url ? `<a href="${DE.esc(m.app_url)}" target="_blank" rel="noopener">${DE.esc(m.app_url)}</a>` : '—'}${m.is_mock && m.app_url ? ' <span class="badge bg-warning-subtle text-warning" style="font-size:.62rem">SIM</span>' : ''}</td>
+      <td>${DE.statusBadge(m.health_status)}</td>
+      <td class="font-mono small">${m.response_status || '—'}</td>
+      <td class="font-mono small">${m.response_time !== null ? m.response_time + ' ms' : '—'}</td>
+      <td class="small text-muted">${DE.formatDate(m.last_checked)}</td>
+      <td class="text-end"><button class="btn btn-sm btn-outline-primary" onclick="checkNow(${m.application_id})">Check Now</button></td>
+    </tr>`).join('');
+}
+async function checkNow(appId) {
+  try {
+    await DE.api(`/api/monitoring/${appId}/check`, { method: 'POST' });
+    DE.toast('Health check completed.', 'success');
+    loadMonitoring();
+  } catch (err) { DE.toast(err.message, 'danger'); }
+}
+document.addEventListener('DOMContentLoaded', () => {
+  loadMonitoring();
+  setInterval(loadMonitoring, INTERVAL_MS);
+});
+</script>
+{% endblock %}

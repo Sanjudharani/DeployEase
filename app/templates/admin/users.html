@@ -1,0 +1,46 @@
+{% extends "base.html" %}
+{% block title %}User Management{% endblock %}
+{% block content %}
+<div class="mb-4">
+  <h1 class="page-title">Users &amp; Role Management</h1>
+  <p class="page-subtitle">Manage Administrator and Developer accounts and access status.</p>
+</div>
+<div class="card-de overflow-hidden">
+  <div class="table-responsive">
+    <table class="table table-de mb-0">
+      <thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Status</th><th>Last Login</th><th class="text-end">Actions</th></tr></thead>
+      <tbody id="usersBody"><tr><td colspan="6" class="text-center text-muted py-4">Loading users...</td></tr></tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+const MY_ID = {{ current_user.id }};
+async function loadUsers() {
+  const res = await DE.api('/api/admin/users');
+  document.getElementById('usersBody').innerHTML = res.users.map(u => `
+    <tr>
+      <td class="fw-semibold">${DE.esc(u.name)}</td>
+      <td class="small">${DE.esc(u.email)}</td>
+      <td>
+        <select class="form-select form-select-sm" style="width:145px;" ${u.id === MY_ID ? 'disabled' : ''} onchange="updateUser(${u.id}, {role: this.value})">
+          <option value="developer" ${u.role === 'developer' ? 'selected' : ''}>Developer</option>
+          <option value="admin" ${u.role === 'admin' ? 'selected' : ''}>Administrator</option>
+        </select>
+      </td>
+      <td>${u.is_active ? DE.statusBadge('Active') : DE.statusBadge('Disabled')}</td>
+      <td class="small text-muted">${DE.formatDate(u.last_login_at)}</td>
+      <td class="text-end">
+        ${u.id === MY_ID ? '<span class="small text-muted">Current user</span>' : `<button class="btn btn-sm btn-outline-${u.is_active ? 'danger' : 'success'}" onclick="updateUser(${u.id}, {is_active: ${!u.is_active}})">${u.is_active ? 'Disable' : 'Enable'}</button>`}
+      </td>
+    </tr>`).join('');
+}
+async function updateUser(id, payload) {
+  try { await DE.api(`/api/admin/users/${id}`, { method: 'PATCH', body: payload }); DE.toast('User updated.', 'success'); loadUsers(); }
+  catch (e) { DE.toast(e.message, 'danger'); loadUsers(); }
+}
+document.addEventListener('DOMContentLoaded', loadUsers);
+</script>
+{% endblock %}

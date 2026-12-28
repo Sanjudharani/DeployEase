@@ -1,0 +1,107 @@
+{% extends "base.html" %}
+{% block title %}AWS Configuration{% endblock %}
+{% block content %}
+<div class="mb-4">
+  <h1 class="page-title">AWS Integration &amp; Platform Settings</h1>
+  <p class="page-subtitle">AWS access keys are read strictly from server environment variables or IAM roles — never stored in the database.</p>
+</div>
+
+<div class="row g-4">
+  <div class="col-lg-7">
+    <div class="card-de p-4">
+      <h6 class="fw-bold mb-3">Runtime Configuration</h6>
+      <form id="awsSettingsForm" onsubmit="saveSettings(event)">
+        <div class="form-check form-switch mb-3">
+          <input class="form-check-input" type="checkbox" id="cfgMockMode" />
+          <label class="form-check-label fw-semibold" for="cfgMockMode">Enable Mock AWS Mode (safe simulation — no billable EC2 created)</label>
+        </div>
+        <div class="row g-3">
+          <div class="col-md-6">
+            <label class="form-label small fw-semibold">Default AWS Region</label>
+            <select id="cfgRegion" class="form-select">
+              {% for r in catalog.regions %}<option value="{{ r.code }}">{{ r.code }} — {{ r.name }}</option>{% endfor %}
+            </select>
+          </div>
+          <div class="col-md-6">
+            <label class="form-label small fw-semibold">Authorized SSH CIDR (Port 22)</label>
+            <input type="text" id="cfgSshCidr" class="form-control font-mono" placeholder="203.0.113.10/32" required />
+            <div class="form-text text-danger">0.0.0.0/0 is strictly forbidden.</div>
+          </div>
+          <div class="col-md-4">
+            <label class="form-label small fw-semibold">Health Interval (sec)</label>
+            <input type="number" id="cfgHealthInt" class="form-control" min="30" max="300" />
+          </div>
+          <div class="col-md-4">
+            <label class="form-label small fw-semibold">Monthly Budget ($)</label>
+            <input type="number" step="0.01" id="cfgBudget" class="form-control" min="1" />
+          </div>
+          <div class="col-md-4">
+            <label class="form-label small fw-semibold">Long-Running Alert (hrs)</label>
+            <input type="number" id="cfgLongRun" class="form-control" min="1" />
+          </div>
+        </div>
+        <div class="mt-4 d-flex gap-2">
+          <button type="submit" class="btn btn-de-primary">Save Settings</button>
+          <button type="button" class="btn btn-outline-primary" onclick="testAwsConnection()"><i class="bi bi-plug me-1"></i> Test AWS Connection</button>
+        </div>
+      </form>
+    </div>
+  </div>
+  <div class="col-lg-5">
+    <div class="card-de p-4 h-100">
+      <h6 class="fw-bold mb-3">Connection Status</h6>
+      <div id="envCredsStatus" class="mb-3 small"></div>
+      <div id="awsTestOutput" class="bg-light rounded-3 p-3 small text-muted">Click <strong>Test AWS Connection</strong> to verify STS identity and EC2 IAM permissions.</div>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+async function loadSettings() {
+  const res = await DE.api('/api/admin/aws-settings');
+  const s = res.settings;
+  document.getElementById('cfgMockMode').checked = s.aws_mock_mode;
+  document.getElementById('cfgRegion').value = s.aws_default_region;
+  document.getElementById('cfgSshCidr').value = s.allowed_ssh_cidr;
+  document.getElementById('cfgHealthInt').value = s.health_check_interval_seconds;
+  document.getElementById('cfgBudget').value = s.monthly_budget_usd;
+  document.getElementById('cfgLongRun').value = s.long_running_hours_threshold;
+  document.getElementById('envCredsStatus').innerHTML = s.env_credentials_detected
+    ? `<span class="badge bg-success-subtle text-success"><i class="bi bi-shield-check me-1"></i>AWS credentials detected in environment</span>`
+    : `<span class="badge bg-warning-subtle text-warning"><i class="bi bi-exclamation-triangle me-1"></i>No AWS env credentials detected (Mock mode recommended)</span>`;
+}
+async function saveSettings(e) {
+  e.preventDefault();
+  try {
+    await DE.api('/api/admin/aws-settings', {
+      method: 'PUT',
+      body: {
+        aws_mock_mode: document.getElementById('cfgMockMode').checked,
+        aws_default_region: document.getElementById('cfgRegion').value,
+        allowed_ssh_cidr: document.getElementById('cfgSshCidr').value.trim(),
+        health_check_interval_seconds: parseInt(document.getElementById('cfgHealthInt').value, 10),
+        monthly_budget_usd: parseFloat(document.getElementById('cfgBudget').value),
+        long_running_hours_threshold: parseFloat(document.getElementById('cfgLongRun').value),
+      }
+    });
+    DE.toast('Settings saved. Refresh to update top badge.', 'success');
+  } catch (err) { DE.toast(err.message, 'danger'); }
+}
+async function testAwsConnection() {
+  const out = document.getElementById('awsTestOutput');
+  out.innerHTML = 'Testing connection...';
+  try {
+    const res = await DE.api('/api/aws/test-connection', { method: 'POST', body: { region: document.getElementById('cfgRegion').value } });
+    const c = res.connection;
+    out.innerHTML = `
+      <div class="fw-bold ${c.connected ? 'text-success' : 'text-danger'} mb-1">${DE.esc(c.mode_label)}</div>
+      <div class="mb-2">${DE.esc(c.message)}</div>
+      ${c.identity_arn ? `<div class="font-mono small">ARN: ${DE.esc(c.identity_arn)}</div>` : ''}
+      <div class="mt-2 fw-semibold">IAM Check: ${res.iam.ok ? '<span class="text-success">Passed</span>' : '<span class="text-danger">Failed</span>'}</div>`;
+  } catch (err) { out.innerHTML = `<span class="text-danger">${DE.esc(err.message)}</span>`; }
+}
+document.addEventListener('DOMContentLoaded', loadSettings);
+</script>
+{% endblock %}

@@ -1,0 +1,190 @@
+{% extends "base.html" %}
+{% block title %}New Deployment{% endblock %}
+{% block content %}
+<div class="mb-4">
+  <h1 class="page-title">Automated Deployment Wizard</h1>
+  <p class="page-subtitle">Configure EC2 infrastructure, run mandatory pre-deployment validation, and deploy in the background.</p>
+</div>
+
+{% if not apps %}
+<div class="card-de p-5 text-center">
+  <i class="bi bi-layers display-4 text-muted mb-3"></i>
+  <h5 class="fw-bold">No Applications Registered Yet</h5>
+  <p class="text-muted">Register an application with its GitHub repository before starting a deployment.</p>
+  <a href="{{ url_for('main.applications_list') }}" class="btn btn-de-primary">Register Application</a>
+</div>
+{% else %}
+<div class="row g-4">
+  <div class="col-lg-7">
+    <div class="card-de p-4">
+      <h6 class="fw-bold mb-3">1. Application &amp; EC2 Configuration</h6>
+      <form id="deployForm">
+        <div class="row g-3">
+          <div class="col-md-6">
+            <label class="form-label small fw-semibold">Application *</label>
+            <select id="depApp" class="form-select" required onchange="syncAppDefaults()">
+              {% for a in apps %}
+              <option value="{{ a.id }}" data-branch="{{ a.branch_name }}" data-template="{{ a.template_id or '' }}"
+                {% if preselect_app_id == a.id %}selected{% endif %}>
+                {{ a.app_name }} ({{ a.deployment_type }})
+              </option>
+              {% endfor %}
+            </select>
+          </div>
+          <div class="col-md-6">
+            <label class="form-label small fw-semibold">Deployment Template *</label>
+            <select id="depTemplate" class="form-select" required>
+              {% for t in templates %}
+              <option value="{{ t.id }}">{{ t.template_name }} v{{ t.version }}</option>
+              {% endfor %}
+            </select>
+          </div>
+          <div class="col-md-4">
+            <label class="form-label small fw-semibold">Git Branch</label>
+            <input type="text" id="depBranch" class="form-control font-mono" value="main" required />
+          </div>
+          <div class="col-md-4">
+            <label class="form-label small fw-semibold">AWS Region</label>
+            <select id="depRegion" class="form-select">
+              {% for r in catalog.regions %}
+              <option value="{{ r.code }}" {% if r.code == default_region %}selected{% endif %}>{{ r.code }} — {{ r.name }}</option>
+              {% endfor %}
+            </select>
+          </div>
+          <div class="col-md-4">
+            <label class="form-label small fw-semibold">EC2 Instance Type</label>
+            <select id="depInstanceType" class="form-select">
+              {% for i in catalog.instance_types %}
+              <option value="{{ i.type }}">{{ i.type }} ({{ i.vcpu }} vCPU, {{ i.memory_gb }}GB — ${{ '%.4f'|format(i.base_hourly_usd) }}/hr)</option>
+              {% endfor %}
+            </select>
+          </div>
+          <div class="col-md-6">
+            <label class="form-label small fw-semibold">Operating System / AMI</label>
+            <select id="depAmi" class="form-select">
+              {% for ami in catalog.amis %}
+              <option value="{{ ami.id }}">{{ ami.name }}</option>
+              {% endfor %}
+            </select>
+          </div>
+          <div class="col-md-2">
+            <label class="form-label small fw-semibold">Storage (GB)</label>
+            <input type="number" id="depStorage" class="form-control" value="20" min="8" max="500" />
+          </div>
+          <div class="col-md-4">
+            <label class="form-label small fw-semibold">Authorized SSH CIDR *</label>
+            <input type="text" id="depSshCidr" class="form-control font-mono" value="{{ default_ssh_cidr }}" placeholder="203.0.113.10/32" required />
+            <div class="form-text text-danger" style="font-size:.7rem;">Never 0.0.0.0/0</div>
+          </div>
+        </div>
+
+        <hr class="my-4" />
+        <div class="d-flex flex-wrap gap-2">
+          <button type="button" class="btn btn-outline-primary" id="btnValidate" onclick="runValidation()">
+            <i class="bi bi-shield-check me-1"></i> Run Pre-Deployment Validation
+          </button>
+          <button type="button" class="btn btn-de-primary" id="btnDeploy" onclick="confirmAndDeploy()" disabled>
+            <i class="bi bi-rocket-takeoff me-1"></i> Confirm &amp; Deploy to AWS
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <div class="col-lg-5">
+    <div class="card-de p-4 h-100">
+      <div class="d-flex justify-content-between align-items-center mb-3">
+        <h6 class="fw-bold mb-0">2. Pre-Deployment Validation</h6>
+        <span id="valOverallBadge"></span>
+      </div>
+      <div id="validationResults">
+        <div class="empty-state py-5">
+          <i class="bi bi-clipboard2-check"></i>
+          Click <strong>Run Pre-Deployment Validation</strong> to verify repository URL, branch, port, SSH security, AWS connectivity, and IAM permissions before provisioning.
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+{% endif %}
+{% endblock %}
+
+{% block extra_js %}
+<script>
+let validationPassed = false;
+
+function syncAppDefaults() {
+  const sel = document.getElementById('depApp');
+  if (!sel) return;
+  const opt = sel.options[sel.selectedIndex];
+  if (opt.dataset.branch) document.getElementById('depBranch').value = opt.dataset.branch;
+  if (opt.dataset.template) document.getElementById('depTemplate').value = opt.dataset.template;
+  validationPassed = false;
+  document.getElementById('btnDeploy').disabled = true;
+}
+
+function getPayload() {
+  return {
+    application_id: parseInt(document.getElementById('depApp').value, 10),
+    template_id: parseInt(document.getElementById('depTemplate').value, 10),
+    branch: document.getElementById('depBranch').value.trim(),
+    region: document.getElementById('depRegion').value,
+    instance_type: document.getElementById('depInstanceType').value,
+    ami_id: document.getElementById('depAmi').value,
+    storage_gb: parseInt(document.getElementById('depStorage').value, 10) || 20,
+    allowed_ssh_cidr: document.getElementById('depSshCidr').value.trim(),
+  };
+}
+
+async function runValidation() {
+  const btn = document.getElementById('btnValidate');
+  const box = document.getElementById('validationResults');
+  btn.disabled = true;
+  btn.innerHTML = `<span class="spinner-border spinner-border-sm me-1"></span> Validating...`;
+  box.innerHTML = `<div class="text-center text-muted py-4">Running checks...</div>`;
+  try {
+    const res = await DE.api('/api/validate', { method: 'POST', body: getPayload() });
+    const overallCls = res.overall_status === 'Validation Passed' ? 'passed' : res.overall_status === 'Validation Warning' ? 'warning' : 'failed';
+    document.getElementById('valOverallBadge').innerHTML = DE.statusBadge(res.overall_status);
+    box.innerHTML = res.checks.map(c => {
+      const icon = c.status === 'passed' ? 'bi-check-circle-fill text-success' : c.status === 'warning' ? 'bi-exclamation-triangle-fill text-warning' : 'bi-x-circle-fill text-danger';
+      return `<div class="p-2 px-3 rounded-3 border mb-2 bg-light">
+        <div class="d-flex align-items-start gap-2">
+          <i class="bi ${icon} mt-1"></i>
+          <div class="small flex-grow-1">
+            <div class="fw-semibold">${DE.esc(c.name)} ${c.mandatory ? '' : '<span class="text-muted fw-normal">(advisory)</span>'}</div>
+            <div class="text-muted">${DE.esc(c.message)}</div>
+            ${c.suggestion ? `<div class="text-primary mt-1"><i class="bi bi-lightbulb me-1"></i>${DE.esc(c.suggestion)}</div>` : ''}
+          </div>
+        </div>
+      </div>`;
+    }).join('');
+    validationPassed = !!res.can_deploy;
+    document.getElementById('btnDeploy').disabled = !validationPassed;
+    DE.toast(res.overall_status, overallCls === 'passed' ? 'success' : overallCls === 'warning' ? 'warning' : 'danger');
+  } catch (err) {
+    box.innerHTML = `<div class="alert alert-danger small">${DE.esc(err.message)}</div>`;
+    document.getElementById('btnDeploy').disabled = true;
+  } finally {
+    btn.disabled = false;
+    btn.innerHTML = `<i class="bi bi-shield-check me-1"></i> Run Pre-Deployment Validation`;
+  }
+}
+
+async function confirmAndDeploy() {
+  if (!validationPassed) return;
+  const btn = document.getElementById('btnDeploy');
+  btn.disabled = true;
+  try {
+    const res = await DE.api('/api/deployments', { method: 'POST', body: getPayload() });
+    DE.toast('Deployment started in background!', 'success');
+    window.location.href = `/deployments/${res.deployment.id}`;
+  } catch (err) {
+    DE.toast(err.message, 'danger');
+    btn.disabled = false;
+  }
+}
+
+document.addEventListener('DOMContentLoaded', syncAppDefaults);
+</script>
+{% endblock %}

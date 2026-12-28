@@ -1,0 +1,352 @@
+{% extends "base.html" %}
+{% block title %}{{ app.app_name }}{% endblock %}
+{% block content %}
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-4">
+  <div>
+    <a href="{{ url_for('main.applications_list') }}" class="small text-decoration-none text-muted"><i class="bi bi-arrow-left"></i> Back to Applications</a>
+    <h1 class="page-title mt-1">{{ app.app_name }}</h1>
+    <p class="page-subtitle">{{ app.deployment_type }} · <span class="text-capitalize">{{ app.environment }}</span> · <a href="{{ app.repository_url }}" target="_blank" rel="noopener">{{ app.repository_url }}</a> ({{ app.branch_name }})</p>
+  </div>
+  <div class="d-flex gap-2">
+    <a href="{{ url_for('main.new_deployment', app_id=app.id) }}" class="btn btn-de-primary">
+      <i class="bi bi-rocket-takeoff me-1"></i> Deploy / Redeploy
+    </a>
+    <button class="btn btn-outline-danger" onclick="openDestroyModal()">
+      <i class="bi bi-trash3 me-1"></i> Destroy Environment
+    </button>
+  </div>
+</div>
+
+<!-- Summary Cards -->
+<div class="row g-3 mb-4">
+  <div class="col-md-3">
+    <div class="card-de p-3">
+      <div class="kpi-label">App Status</div>
+      <div id="detailAppStatus">—</div>
+    </div>
+  </div>
+  <div class="col-md-3">
+    <div class="card-de p-3">
+      <div class="kpi-label">App Service</div>
+      <div id="detailServiceStatus">—</div>
+    </div>
+  </div>
+  <div class="col-md-3">
+    <div class="card-de p-3">
+      <div class="kpi-label">Health Check</div>
+      <div id="detailHealthStatus">—</div>
+    </div>
+  </div>
+  <div class="col-md-3">
+    <div class="card-de p-3">
+      <div class="kpi-label">Live URL</div>
+      <div id="detailAppUrl" class="small text-truncate font-mono">—</div>
+    </div>
+  </div>
+</div>
+
+<!-- Tabs -->
+<ul class="nav nav-tabs mb-3" role="tablist">
+  <li class="nav-item"><button class="nav-link active" data-bs-toggle="tab" data-bs-target="#tabOverview">Overview &amp; Controls</button></li>
+  <li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#tabEnv">Environment Variables</button></li>
+  <li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#tabHistory">Deployments &amp; Rollback</button></li>
+  <li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#tabHealth">Health History</button></li>
+</ul>
+
+<div class="tab-content">
+  <!-- Overview & Separated App vs EC2 Controls -->
+  <div class="tab-pane fade show active" id="tabOverview">
+    <div class="row g-3">
+      <div class="col-lg-6">
+        <div class="card-de p-4 h-100">
+          <h6 class="fw-bold mb-1"><i class="bi bi-app-indicator text-primary me-2"></i>Application Service Controls</h6>
+          <p class="small text-muted mb-3">Controls only the application service process. Stopping the app service does <strong>not</strong> stop the EC2 instance.</p>
+          <div class="d-flex flex-wrap gap-2">
+            <button class="btn btn-success btn-sm" onclick="appServiceAction('start')"><i class="bi bi-play-fill"></i> Start App</button>
+            <button class="btn btn-warning btn-sm" onclick="appServiceAction('stop')"><i class="bi bi-stop-fill"></i> Stop App</button>
+            <button class="btn btn-primary btn-sm" onclick="appServiceAction('restart')"><i class="bi bi-arrow-clockwise"></i> Restart App</button>
+            <a href="{{ url_for('main.new_deployment', app_id=app.id) }}" class="btn btn-outline-primary btn-sm"><i class="bi bi-rocket-takeoff"></i> Redeploy</a>
+          </div>
+        </div>
+      </div>
+      <div class="col-lg-6">
+        <div class="card-de p-4 h-100">
+          <h6 class="fw-bold mb-1"><i class="bi bi-hdd-rack text-violet me-2"></i>EC2 Instance Controls</h6>
+          <p class="small text-muted mb-3">Controls the underlying AWS EC2 virtual machine independently.</p>
+          <div id="ec2ControlsBox" class="small text-muted">No EC2 instance provisioned yet.</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Environment Variables -->
+  <div class="tab-pane fade" id="tabEnv">
+    <div class="card-de p-4">
+      <div class="d-flex justify-content-between align-items-center mb-3">
+        <div>
+          <h6 class="fw-bold mb-0">Encrypted Environment Configuration</h6>
+          <div class="small text-muted">Sensitive values are Fernet-encrypted at rest, masked in UI, and never written to deployment logs.</div>
+        </div>
+      </div>
+      <form class="row g-2 mb-4" onsubmit="addEnvVar(event)">
+        <div class="col-md-4">
+          <input type="text" id="envKey" class="form-control form-control-sm font-mono" placeholder="APP_ENV or DATABASE_PASSWORD" required />
+        </div>
+        <div class="col-md-4">
+          <input type="text" id="envValue" class="form-control form-control-sm" placeholder="Variable value" required />
+        </div>
+        <div class="col-md-2 d-flex align-items-center">
+          <div class="form-check">
+            <input class="form-check-input" type="checkbox" id="envSensitive" checked />
+            <label class="form-check-label small" for="envSensitive">Sensitive</label>
+          </div>
+        </div>
+        <div class="col-md-2 d-grid">
+          <button type="submit" class="btn btn-de-primary btn-sm">Add / Update</button>
+        </div>
+      </form>
+      <div class="table-responsive">
+        <table class="table table-de mb-0">
+          <thead><tr><th>Variable Name</th><th>Value (Masked)</th><th>Sensitivity</th><th>Updated</th><th class="text-end">Action</th></tr></thead>
+          <tbody id="envTableBody"><tr><td colspan="5" class="text-center text-muted py-3">Loading variables...</td></tr></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <!-- Deployments & Rollback -->
+  <div class="tab-pane fade" id="tabHistory">
+    <div class="card-de overflow-hidden">
+      <div class="px-4 py-3 border-bottom d-flex justify-content-between align-items-center">
+        <h6 class="fw-bold mb-0">Deployment History &amp; One-Click Rollback</h6>
+        <span class="small text-muted">Note: DB schema rollback is outside SRS scope</span>
+      </div>
+      <div class="table-responsive">
+        <table class="table table-de mb-0">
+          <thead><tr><th>ID</th><th>Branch / Commit</th><th>Template</th><th>Instance</th><th>Status</th><th>Date</th><th class="text-end">Actions</th></tr></thead>
+          <tbody id="detailDepsBody"><tr><td colspan="7" class="text-center text-muted py-3">Loading...</td></tr></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <!-- Health History -->
+  <div class="tab-pane fade" id="tabHealth">
+    <div class="card-de overflow-hidden">
+      <div class="px-4 py-3 border-bottom d-flex justify-content-between align-items-center">
+        <h6 class="fw-bold mb-0">Health Check History</h6>
+        <button class="btn btn-sm btn-outline-primary" onclick="runManualHealthCheck()"><i class="bi bi-heart-pulse me-1"></i> Check Now</button>
+      </div>
+      <div class="table-responsive">
+        <table class="table table-de mb-0">
+          <thead><tr><th>Status</th><th>HTTP Code</th><th>Response Time</th><th>Detail</th><th>Checked At</th></tr></thead>
+          <tbody id="detailHealthBody"><tr><td colspan="5" class="text-center text-muted py-3">Loading...</td></tr></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Environment Destruction Modal -->
+<div class="modal fade" id="destroyModal" tabindex="-1">
+  <div class="modal-dialog modal-dialog-centered">
+    <div class="modal-content border-0 shadow-lg rounded-4">
+      <div class="modal-header bg-danger text-white rounded-top-4">
+        <h5 class="modal-title fw-bold"><i class="bi bi-exclamation-triangle-fill me-2"></i>Destroy Environment</h5>
+        <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+      </div>
+      <div class="modal-body">
+        <p class="small">This action stops the application service, terminates associated EC2 instances, and deletes unused platform-created Security Groups. Shared resources are protected and skipped.</p>
+        <div id="destroyPreviewBox" class="bg-light rounded-3 p-3 small mb-3">Loading associated AWS resources...</div>
+        <label class="form-label small fw-semibold">Type <code class="fw-bold">{{ app.app_name }}</code> to confirm destruction:</label>
+        <input type="text" id="destroyConfirmInput" class="form-control" placeholder="{{ app.app_name }}" />
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-light" data-bs-dismiss="modal">Cancel</button>
+        <button class="btn btn-danger" onclick="executeDestroy()">Permanently Destroy Environment</button>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+const APP_ID = {{ app.id }};
+let destroyModal;
+
+async function loadAppDetail() {
+  try {
+    const res = await DE.api(`/api/applications/${APP_ID}`);
+    const a = res.application;
+    document.getElementById('detailAppStatus').innerHTML = DE.statusBadge(a.status);
+    document.getElementById('detailServiceStatus').innerHTML = DE.statusBadge(a.service_status);
+    document.getElementById('detailHealthStatus').innerHTML = DE.statusBadge(a.health_status);
+    document.getElementById('detailAppUrl').innerHTML = a.app_url
+      ? `<a href="${DE.esc(a.app_url)}" target="_blank" rel="noopener">${DE.esc(a.app_url)}</a>`
+      : 'Not deployed';
+
+    // EC2 controls
+    const ec2 = res.resources.find(r => r.resource_type === 'EC2 Instance' && r.resource_status !== 'terminated');
+    const box = document.getElementById('ec2ControlsBox');
+    if (ec2) {
+      box.innerHTML = `
+        <div class="d-flex justify-content-between align-items-center mb-3">
+          <span class="font-mono fw-semibold text-dark">${DE.esc(ec2.resource_id)} (${DE.esc(ec2.region)})</span>
+          ${DE.statusBadge(ec2.resource_status)}
+        </div>
+        <div class="d-flex flex-wrap gap-2">
+          <button class="btn btn-success btn-sm" onclick="ec2Action('${DE.esc(ec2.resource_id)}', 'start')"><i class="bi bi-power"></i> Start EC2</button>
+          <button class="btn btn-warning btn-sm" onclick="ec2Action('${DE.esc(ec2.resource_id)}', 'stop')"><i class="bi bi-stop-circle"></i> Stop EC2</button>
+          <button class="btn btn-outline-secondary btn-sm" onclick="ec2Action('${DE.esc(ec2.resource_id)}', 'reboot')"><i class="bi bi-bootstrap-reboot"></i> Reboot EC2</button>
+        </div>`;
+    } else {
+      box.innerHTML = 'No active EC2 instance provisioned yet.';
+    }
+
+    // Deployments
+    const dBody = document.getElementById('detailDepsBody');
+    if (!res.deployments.length) {
+      dBody.innerHTML = `<tr><td colspan="7" class="text-center text-muted py-4">No deployments recorded yet.</td></tr>`;
+    } else {
+      dBody.innerHTML = res.deployments.map(d => `
+        <tr>
+          <td><a href="/deployments/${d.id}" class="fw-bold">#${d.id}</a></td>
+          <td class="font-mono small">${DE.esc(d.repository_branch)} <div class="text-muted">${DE.esc(d.commit_id || '—')}</div></td>
+          <td class="small">${DE.esc(d.template_name || '—')}</td>
+          <td class="font-mono small">${DE.esc(d.instance_id || '—')}</td>
+          <td>${DE.statusBadge(d.deployment_status)}</td>
+          <td class="small text-muted">${DE.formatDate(d.deployed_at)}</td>
+          <td class="text-end text-nowrap">
+            <a href="/deployments/${d.id}" class="btn btn-sm btn-outline-secondary">Logs</a>
+            ${(d.deployment_status === 'Running' || d.deployment_status === 'Rolled Back')
+              ? `<button class="btn btn-sm btn-outline-warning" onclick="rollbackTo(${d.id})"><i class="bi bi-arrow-counterclockwise"></i> Rollback</button>` : ''}
+          </td>
+        </tr>`).join('');
+    }
+
+    // Health History
+    const hBody = document.getElementById('detailHealthBody');
+    if (!res.health_history.length) {
+      hBody.innerHTML = `<tr><td colspan="5" class="text-center text-muted py-4">No health checks yet.</td></tr>`;
+    } else {
+      hBody.innerHTML = res.health_history.map(h => `
+        <tr>
+          <td>${DE.statusBadge(h.health_status)}</td>
+          <td class="font-mono small">${h.response_status || '—'}</td>
+          <td class="font-mono small">${h.response_time !== null ? h.response_time + ' ms' : '—'}</td>
+          <td class="small text-muted">${DE.esc(h.error_detail || 'OK')}</td>
+          <td class="small text-muted">${DE.formatDate(h.checked_at)}</td>
+        </tr>`).join('');
+    }
+  } catch (err) {
+    DE.toast(err.message, 'danger');
+  }
+}
+
+async function loadEnvVars() {
+  const res = await DE.api(`/api/applications/${APP_ID}/env`);
+  const body = document.getElementById('envTableBody');
+  if (!res.env_vars.length) {
+    body.innerHTML = `<tr><td colspan="5" class="text-center text-muted py-3">No environment variables configured yet.</td></tr>`;
+    return;
+  }
+  body.innerHTML = res.env_vars.map(ev => `
+    <tr>
+      <td class="font-mono fw-semibold small">${DE.esc(ev.variable_name)}</td>
+      <td class="font-mono small">${DE.esc(ev.display_value)}</td>
+      <td>${ev.is_sensitive ? '<span class="badge bg-warning-subtle text-warning">Encrypted &amp; Masked</span>' : '<span class="badge bg-light text-dark border">Plain</span>'}</td>
+      <td class="small text-muted">${DE.formatDate(ev.updated_at)}</td>
+      <td class="text-end"><button class="btn btn-sm btn-outline-danger" onclick="deleteEnvVar(${ev.id}, '${DE.esc(ev.variable_name)}')"><i class="bi bi-trash"></i></button></td>
+    </tr>`).join('');
+}
+
+async function addEnvVar(e) {
+  e.preventDefault();
+  try {
+    await DE.api(`/api/applications/${APP_ID}/env`, {
+      method: 'POST',
+      body: {
+        variable_name: document.getElementById('envKey').value.trim(),
+        value: document.getElementById('envValue').value,
+        is_sensitive: document.getElementById('envSensitive').checked,
+      }
+    });
+    document.getElementById('envKey').value = '';
+    document.getElementById('envValue').value = '';
+    DE.toast('Environment variable saved securely.', 'success');
+    loadEnvVars();
+  } catch (err) {
+    DE.toast(err.message, 'danger');
+  }
+}
+
+async function deleteEnvVar(envId, name) {
+  if (!confirm(`Delete variable '${name}'?`)) return;
+  try {
+    await DE.api(`/api/applications/${APP_ID}/env/${envId}`, { method: 'DELETE' });
+    DE.toast(`Removed ${name}.`, 'success');
+    loadEnvVars();
+  } catch (err) { DE.toast(err.message, 'danger'); }
+}
+
+async function appServiceAction(action) {
+  try {
+    const res = await DE.api(`/api/applications/${APP_ID}/service/${action}`, { method: 'POST' });
+    DE.toast(res.message, 'success');
+    loadAppDetail();
+  } catch (err) { DE.toast(err.message, 'danger'); }
+}
+
+async function ec2Action(instanceId, action) {
+  try {
+    const res = await DE.api(`/api/instances/${instanceId}/${action}`, { method: 'POST' });
+    DE.toast(res.message, 'success');
+    loadAppDetail();
+  } catch (err) { DE.toast(err.message, 'danger'); }
+}
+
+async function rollbackTo(deploymentId) {
+  if (!confirm(`Roll back to Deployment #${deploymentId}? (Application code & config only; no DB schema rollback.)`)) return;
+  try {
+    await DE.api(`/api/deployments/${deploymentId}/rollback`, { method: 'POST' });
+    DE.toast('Rollback initiated.', 'info');
+    setTimeout(loadAppDetail, 1200);
+  } catch (err) { DE.toast(err.message, 'danger'); }
+}
+
+async function runManualHealthCheck() {
+  try {
+    await DE.api(`/api/monitoring/${APP_ID}/check`, { method: 'POST' });
+    DE.toast('Health check executed.', 'success');
+    loadAppDetail();
+  } catch (err) { DE.toast(err.message, 'danger'); }
+}
+
+async function openDestroyModal() {
+  destroyModal.show();
+  document.getElementById('destroyConfirmInput').value = '';
+  const box = document.getElementById('destroyPreviewBox');
+  const res = await DE.api(`/api/applications/${APP_ID}/destroy-preview`);
+  const rem = res.removable_resources.map(r => `<li><span class="font-mono">${DE.esc(r.resource_id)}</span> (${DE.esc(r.resource_type)}, ${DE.esc(r.region)})</li>`).join('') || '<li class="text-muted">None</li>';
+  const shp = res.shared_protected_resources.map(r => `<li><span class="font-mono">${DE.esc(r.resource_id)}</span> (Protected — Shared)</li>`).join('') || '<li class="text-muted">None</li>';
+  box.innerHTML = `<strong>Resources to Remove:</strong><ul class="mb-2">${rem}</ul><strong>Protected Shared Resources:</strong><ul class="mb-0">${shp}</ul>`;
+}
+
+async function executeDestroy() {
+  try {
+    const confirmName = document.getElementById('destroyConfirmInput').value.trim();
+    const res = await DE.api(`/api/applications/${APP_ID}/destroy`, { method: 'POST', body: { confirm_name: confirmName } });
+    destroyModal.hide();
+    DE.toast(`Environment destroyed. Removed ${res.terminated_resources.length} resource(s).`, 'warning');
+    loadAppDetail();
+  } catch (err) { DE.toast(err.message, 'danger'); }
+}
+
+document.addEventListener('DOMContentLoaded', () => {
+  destroyModal = new bootstrap.Modal(document.getElementById('destroyModal'));
+  loadAppDetail();
+  loadEnvVars();
+});
+</script>
+{% endblock %}
